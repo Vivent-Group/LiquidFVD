@@ -977,8 +977,10 @@ void glViewWidget::mouseMoveEvent(QMouseEvent *event)
 {
 	if(!moveMode) return;
 	QPoint g = event->globalPos();
-	lookAccum += QPointF(g - lookLast);
+	QPoint d = g - lookLast;
 	lookLast = g;
+	if(std::abs(d.x()) > 150 || std::abs(d.y()) > 150) return;   // a cursor warp, not a hand movement
+	lookAccum += QPointF(d);
 	QPoint local = mapFromGlobal(g);
 	int margin = qMin(width(), height())/4;
 	if(local.x() < margin || local.y() < margin || local.x() > width()-margin || local.y() > height()-margin)
@@ -1446,17 +1448,16 @@ void glViewWidget::moveCamera()
 		float rotateX = qBound(-20.f, -degPerPixel*(float)lookAccum.x(), 20.f);
 		float rotateY = qBound(-20.f, -degPerPixel*(float)lookAccum.y(), 20.f);
 		lookAccum = QPointF(0., 0.);
-		float sign = 1.f;
-		glm::vec3 up = glm::cross(freeFlySide, freeFlyDir);
-		if(up.y < 0)
+		if(!povMode && (rotateX != 0.f || rotateY != 0.f))
 		{
-			sign = -1.f;
-		}
-		if(!povMode)
-		{
-			freeFlyDir = glm::angleAxis(TO_RAD(rotateX), sign*glm::vec3(0, 1, 0))*freeFlyDir;
-			freeFlySide = glm::angleAxis(TO_RAD(rotateX), sign*glm::vec3(0, 1, 0))*freeFlySide;
-			freeFlyDir = glm::angleAxis(TO_RAD(rotateY), freeFlySide)*freeFlyDir;
+			// yaw / pitch around the world's up axis - the view can never roll or turn upside down
+			glm::vec3 d = glm::normalize(freeFlyDir);
+			float yaw = std::atan2(d.x, d.z) + TO_RAD(rotateX);
+			float pitch = std::asin(qBound(-1.f, d.y, 1.f)) + TO_RAD(rotateY);
+			const float maxPitch = TO_RAD(85.f);
+			pitch = qBound(-maxPitch, pitch, maxPitch);
+			freeFlyDir = glm::vec3(std::cos(pitch)*std::sin(yaw), std::sin(pitch), std::cos(pitch)*std::cos(yaw));
+			freeFlySide = glm::normalize(glm::cross(freeFlyDir, glm::vec3(0.f, 1.f, 0.f)));
 			//freeFlyDir = glm::vec3(glm::rotate(, glm::cross(freeFlyDir, glm::vec3(0.f, 1.f, 0.f))) * glm::vec4(freeFlyDir, 0.f));
 		}
 	}
