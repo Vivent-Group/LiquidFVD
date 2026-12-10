@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     # Apple Silicon runner -> native arm64 app for M1/M2/M3/M4 Macs
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@v4
