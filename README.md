@@ -4,11 +4,22 @@ FVD++ (open FVD) by Stephan "Lenny" Alt, extended by Vivent Group.
 
 ## Download (macOS)
 
-**Releases** (right-hand side of the repository page, or `/releases/latest`): download
-`LiquidFVD-v…-macOS.dmg`, open it and drag **LiquidFVD** to Applications.
+**Easiest:** open Terminal and paste
 
-The app is not notarized by Apple, so the very first start needs one of these:
-- right-click LiquidFVD > **Open** > **Open**, or
+```
+curl -fsSL https://raw.githubusercontent.com/Vivent-Group/LiquidFVD/master/install.sh | bash
+```
+
+It downloads the latest release into `/Applications` and starts it, without any Gatekeeper block
+(curl downloads are not quarantined).
+
+**Or via DMG** (Releases, right-hand side of the repository page): open `LiquidFVD-v…-macOS.dmg`,
+drag **LiquidFVD** onto the **Programme** (Applications) folder next to it, eject the DMG and start
+LiquidFVD from Applications. Do not run it straight from the DMG: it crashes when the DMG is ejected.
+
+The app is not notarized by Apple, so after a browser download macOS blocks the very first start
+("cannot be opened … move to Bin?" > click **Done**, not Bin). Allow it once:
+- System Settings > Privacy & Security > scroll down > **Open Anyway**, or
 - in Terminal: `xattr -dr com.apple.quarantine /Applications/LiquidFVD.app`
 
 After that LiquidFVD **updates itself**: it checks GitHub on start (at most once a day, can be

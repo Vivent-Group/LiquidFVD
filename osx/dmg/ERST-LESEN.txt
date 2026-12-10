@@ -1,0 +1,25 @@
+LiquidFVD installieren
+======================
+
+1. LiquidFVD auf den Ordner "Programme" daneben ziehen.
+2. Dieses Fenster schließen und die DMG auswerfen.
+   LiquidFVD nicht direkt aus der DMG starten. Sonst stürzt die App ab,
+   sobald die DMG ausgeworfen wird.
+3. LiquidFVD aus dem Programme-Ordner (oder per Launchpad/Spotlight) starten.
+
+Beim allerersten Start
+----------------------
+LiquidFVD ist noch nicht von Apple beglaubigt (notarisiert). Deshalb blockiert
+macOS die App beim ersten Start einmalig und meldet z. B. "LiquidFVD wurde
+nicht geöffnet" oder "kann nicht überprüft werden".
+
+So gibst du sie frei (nur einmal nötig):
+  Systemeinstellungen > Datenschutz & Sicherheit > ganz nach unten scrollen >
+  bei "LiquidFVD wurde blockiert" auf "Dennoch öffnen" klicken > mit
+  Passwort/Touch ID bestätigen.
+
+Alternative ohne DMG und ohne Freigabe: Terminal öffnen und einfügen
+
+  curl -fsSL https://raw.githubusercontent.com/Vivent-Group/LiquidFVD/master/install.sh | bash
+
+Danach aktualisiert sich LiquidFVD selbst (Help > Check for Updates).

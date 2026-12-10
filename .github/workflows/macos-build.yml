@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     # Apple Silicon runner -> native arm64 app for M1/M2/M3/M4 Macs
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - uses: actions/checkout@v4
@@ -51,9 +51,23 @@ jobs:
           # ad-hoc signature so Apple Silicon runs the bundle after Qt was copied in
           codesign --force --deep --sign - dist/LiquidFVD.app
           V="v$LIQUIDFVD_VERSION"
-          hdiutil create -volname LiquidFVD -srcfolder dist/LiquidFVD.app -ov -format UDZO "dist/LiquidFVD-$V-macOS.dmg"
+          # DMG window: the app, a link to /Applications to drag it onto, and first-start notes
+          rm -rf dist/dmg && mkdir -p dist/dmg
+          ditto dist/LiquidFVD.app dist/dmg/LiquidFVD.app
+          ln -s /Applications dist/dmg/Programme
+          cp osx/dmg/ERST-LESEN.txt "dist/dmg/ERST LESEN.txt"
+          hdiutil create -volname LiquidFVD -srcfolder dist/dmg -ov -format UDZO "dist/LiquidFVD-$V-macOS.dmg"
+          # verify the layout really is in the image
+          MNT=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "dist/LiquidFVD-$V-macOS.dmg"
+          ls -la "$MNT"
+          test -L "$MNT/Programme" && [ "$(readlink "$MNT/Programme")" = /Applications ]
+          test -x "$MNT/LiquidFVD.app/Contents/MacOS/LiquidFVD"
+          hdiutil detach "$MNT"
           # the zip is what the built-in updater downloads
           ditto -c -k --keepParent dist/LiquidFVD.app "dist/LiquidFVD-$V-macOS.zip"
+          # same zip under a fixed name, used by install.sh (releases/latest/download/LiquidFVD-macOS.zip)
+          cp "dist/LiquidFVD-$V-macOS.zip" dist/LiquidFVD-macOS.zip
           ls -la dist
 
       # Every executable file in the app must run natively on Apple Silicon - nothing may need Rosetta
@@ -178,12 +192,18 @@ jobs:
           {
             echo "## LiquidFVD $LIQUIDFVD_VERSION"
             echo
-            echo "**Download:** \`LiquidFVD-$V-macOS.dmg\` (below), open it and drag LiquidFVD to Applications."
+            echo "**Einfachste Installation:** Terminal öffnen und einfügen:"
+            echo
+            echo '```'
+            echo 'curl -fsSL https://raw.githubusercontent.com/Vivent-Group/LiquidFVD/master/install.sh | bash'
+            echo '```'
+            echo
+            echo "**Oder per DMG:** \`LiquidFVD-$V-macOS.dmg\` öffnen, LiquidFVD auf **Programme** ziehen, DMG auswerfen und LiquidFVD aus dem Programme-Ordner starten. Beim allerersten Start blockiert macOS die (nicht von Apple beglaubigte) App einmal: Systemeinstellungen > Datenschutz & Sicherheit > **Dennoch öffnen**."
             echo "Already installed? LiquidFVD offers the update by itself (Help > Check for Updates)."
             echo
             echo "### Changes"
             if [ -n "$PREV" ]; then git log --no-merges --pretty='- %s' "$PREV"..HEAD; else git log --no-merges --pretty='- %s' -15; fi
           } > notes.md
           cat notes.md
-          gh release create "$V" "dist/LiquidFVD-$V-macOS.dmg" "dist/LiquidFVD-$V-macOS.zip" \
+          gh release create "$V" "dist/LiquidFVD-$V-macOS.dmg" "dist/LiquidFVD-$V-macOS.zip" dist/LiquidFVD-macOS.zip \
             --target "$GITHUB_SHA" --title "LiquidFVD $LIQUIDFVD_VERSION" --notes-file notes.md --latest
