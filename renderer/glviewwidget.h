@@ -124,6 +124,9 @@ private:
     QPoint mousePos;
     QPoint lookLast;            // mouse look: last cursor position seen
     QPointF lookAccum;          // mouse look: movement not applied to the camera yet (pixels)
+public:
+    void addLookDelta(double dx, double dy);
+private:
 
     glm::vec3 freeFlyPos;
     glm::vec3 freeFlyDir;

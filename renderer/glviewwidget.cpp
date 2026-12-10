@@ -33,6 +33,13 @@
 #include "timelinestrip.h"
 
 #include "osx/common.h"
+#ifdef Q_OS_MAC
+#include "osx/MouseLook.h"
+static void addMouseLook(double dx, double dy, void* view)
+{
+	static_cast<glViewWidget*>(view)->addLookDelta(dx, dy);
+}
+#endif
 #include <string>
 
 
@@ -928,6 +935,19 @@ void glViewWidget::mousePressEvent(QMouseEvent *event)
 		this->cursor().setPos(mousePos);
 		lookLast = mousePos;
 		lookAccum = QPointF(0., 0.);
+#ifdef Q_OS_MAC
+		macMouseLookBegin(addMouseLook, this);
+#endif
+		{
+			// never leave the mouse captured when switching to another app
+			static bool hooked = false;
+			if(!hooked) {
+				hooked = true;
+				connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState st) {
+					if(st != Qt::ApplicationActive) leaveMoveMode();
+				});
+			}
+		}
 
 		this->setFocus();
 		this->grabKeyboard();
@@ -947,6 +967,9 @@ void glViewWidget::leaveMoveMode()
 {
 	if(!moveMode) return;
 	moveMode = false;
+#ifdef Q_OS_MAC
+	macMouseLookEnd();
+#endif
 	setCursor(QCursor(Qt::ArrowCursor));
 	this->cursor().setPos(mousePos);
 	cameraMov = glm::vec4(0.f, 0.f, 0.f, 0.f);
@@ -973,13 +996,22 @@ bool glViewWidget::eventFilter(QObject* obj, QEvent* event)
 // Mouse look: the camera turns by how far the mouse moved (event deltas), never by the distance
 // between the cursor and a fixed point - on macOS moving the cursor back is not reliable, which made
 // the view spin on its own. The cursor is only put back to the middle when it gets near the edge.
+void glViewWidget::addLookDelta(double dx, double dy)
+{
+	if(moveMode) lookAccum += QPointF(dx, dy);
+}
+
 void glViewWidget::mouseMoveEvent(QMouseEvent *event)
 {
 	if(!moveMode) return;
+#ifdef Q_OS_MAC
+	Q_UNUSED(event)
+	return;             // raw deltas come from MouseLook.mm, the cursor does not move
+#else
 	QPoint g = event->globalPos();
 	QPoint d = g - lookLast;
 	lookLast = g;
-	if(std::abs(d.x()) > 150 || std::abs(d.y()) > 150) return;   // a cursor warp, not a hand movement
+	if(std::abs(d.x()) > 400 || std::abs(d.y()) > 400) return;   // a cursor warp, not a hand movement
 	lookAccum += QPointF(d);
 	QPoint local = mapFromGlobal(g);
 	int margin = qMin(width(), height())/4;
@@ -989,6 +1021,7 @@ void glViewWidget::mouseMoveEvent(QMouseEvent *event)
 		QCursor::setPos(c);
 		lookLast = c;
 	}
+#endif
 }
 
 void glViewWidget::keyPressEvent(QKeyEvent *event)
@@ -1443,10 +1476,11 @@ void glViewWidget::moveCamera()
 	}
 
 	if(moveMode) {
-		// 0.12 degrees per pixel the mouse moved since the last frame, at most 20 degrees per frame
-		const float degPerPixel = 0.12f;
-		float rotateX = qBound(-20.f, -degPerPixel*(float)lookAccum.x(), 20.f);
-		float rotateY = qBound(-20.f, -degPerPixel*(float)lookAccum.y(), 20.f);
+		// the view follows the mouse 1:1 - one pixel of mouse movement turns it by one pixel's worth
+		// of the field of view (fov is the horizontal field of view in degrees)
+		const float degPerPixel = (fov > 1.f ? fov : 90.f)/qMax(1, width());
+		float rotateX = qBound(-45.f, -degPerPixel*(float)lookAccum.x(), 45.f);
+		float rotateY = qBound(-45.f, -degPerPixel*(float)lookAccum.y(), 45.f);
 		lookAccum = QPointF(0., 0.);
 		if(!povMode && (rotateX != 0.f || rotateY != 0.f))
 		{
