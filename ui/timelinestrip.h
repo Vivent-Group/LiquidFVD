@@ -65,6 +65,7 @@ private:
     QCheckBox*     mKeepFormula;
     QToolButton*   mSetCue;
     QCheckBox*     mPreRoll;
+    QToolButton*   mCursor;
     waveView*      mWave;
     friend class waveView;
 };

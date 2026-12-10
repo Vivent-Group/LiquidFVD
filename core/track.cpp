@@ -17,6 +17,7 @@
 */
 
 #include "track.h"
+#include "secstraight.h"
 #include "exportfuncs.h"
 #include "optionsmenu.h"
 #include "mainwindow.h"
@@ -1071,6 +1072,15 @@ QString track::loadTrack(fstream& file, trackWidget* _widget)
             activeSection->loadSection(file);
             activeSection->updateSection();
             //gloParent->addStraightSec(activeSection);
+        }
+        else if(temp == "LNC")
+        {
+            // LiquidFVD launch / brake: a straight section plus its launch parameters
+            _widget->addStraightSec();
+            activeSection->loadSection(file);
+            ((secstraight*)activeSection)->loadLaunch(file);
+            activeSection->updateSection();
+            _widget->refreshSectionLabels();
         }
         else if(temp == "CUR")
         {

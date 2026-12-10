@@ -24,8 +24,16 @@
 #include "mainwindow.h"
 #include "trackmesh.h"
 #include <QMenu>
+#include <cmath>
 #include <QKeyEvent>
 #include <QPushButton>
+#include <QFrame>
+#include <QLabel>
+#include <QDoubleSpinBox>
+#include <QCheckBox>
+#include <QFormLayout>
+#include <QVBoxLayout>
+#include "secstraight.h"
 
 extern MainWindow* gloParent;
 
@@ -35,6 +43,7 @@ trackWidget::trackWidget(QWidget *parent) :
 {
     phantomChanges = false;
     ui->setupUi(this);
+    buildLaunchFrame();
     //track = new trackHandler("blubb", 255);
 
     ui->sectionListWidget->setItemDelegateForColumn(0, new NoEditDelegate(this));
@@ -66,6 +75,7 @@ trackWidget::trackWidget(QWidget *parent, trackHandler* _track) :
 {
     phantomChanges = false;
     ui->setupUi(this);
+    buildLaunchFrame();
     inTrack = _track;
 
     ui->sectionListWidget->setItemDelegateForColumn(0, new NoEditDelegate(this));
@@ -115,6 +125,9 @@ void trackWidget::on_addButton_released()
     menu->addAction("Curved Section", this, SLOT(addCurvedSec()));
     menu->addAction("Force Section", this, SLOT(addForceSec()));
     menu->addAction("Geometric Section", this, SLOT(addGeometricSec()));
+    menu->addSeparator();
+    menu->addAction("Launch Section", this, SLOT(addLaunchSec()));
+    menu->addAction("Brake Run", this, SLOT(addBrakeSec()));
 
     menu->popup(this->cursor().pos());
 }
@@ -218,6 +231,194 @@ void trackWidget::updateSectionIDs()
     for(int i = 0; i < sectionList.size(); ++i) {
         sectionList[i]->updateID(i);
     }
+    refreshSectionLabels();
+}
+
+// ---------------------------------------------------------------------------
+//  Launch / brake sections
+// ---------------------------------------------------------------------------
+
+void trackWidget::addLaunchSec()    { addSpeedSection(1, false); }
+void trackWidget::addBrakeSec()     { addSpeedSection(2, false); }
+void trackWidget::appendLaunchSec() { addSpeedSection(1, true); }
+void trackWidget::appendBrakeSec()  { addSpeedSection(2, true); }
+
+void trackWidget::addSpeedSection(int kind, bool append)
+{
+    bool wasBusy = inTrack->mUndoHandler->busy;
+    inTrack->mUndoHandler->busy = true;          // recorded below as one launch/brake step
+    if(append) appendSection(straight);
+    else addSection(straight);
+    inTrack->mUndoHandler->busy = wasBusy;
+
+    section* sec = inTrack->trackData->activeSection;
+    if(!sec) return;
+    float vIn = sec->lNodes.size() ? sec->lNodes[0].fVel : 10.f;
+    sec->iLaunch = kind;
+    if(kind == 1) {
+        sec->fAccel = 1.2f*F_G;
+        sec->fVel = qMax(vIn + 15.f, 100.f/3.6f);   // default: + 54 km/h, at least 100 km/h
+    } else {
+        sec->fAccel = 0.6f*F_G;
+        sec->fVel = qMax(0.f, vIn*0.5f);
+    }
+    sec->sName = kind == 1 ? QString("Launch") : QString("Brake Run");
+    // default length: just long enough to reach the target speed
+    {
+        float needed = ((secstraight*)sec)->launchLength();
+        sec->rollFunc->setMaxArgument(qMax(1.f, std::ceil(needed*10.f)/10.f));
+    }
+    inTrack->trackData->updateTrack(sec, 0);
+    setNames();
+    refreshSectionLabels();
+    on_sectionListWidget_itemSelectionChanged();
+    inTrack->graphWidgetItem->redrawGraphs();
+    gloParent->updateInfoPanel();
+
+    if(!inTrack->mUndoHandler->busy) {
+        undoAction* temp = new undoAction(inTrack, appendSegment);
+        temp->toValue = QVariant(100 + kind);       // >= 100: launch / brake (see undoAction redo)
+        temp->fromValue = QVariant(100 + kind);
+        inTrack->mUndoHandler->addAction(temp);
+        gloParent->setUndoButtons();
+    }
+}
+
+void trackWidget::refreshSectionLabels()
+{
+    bool oldP = phantomChanges;
+    phantomChanges = true;
+    for(int i = 0; i < sectionList.size(); ++i) {
+        section* sec = sectionList[i]->sectionData;
+        if(!sec || sectionList[i]->type != straight) continue;
+        sectionList[i]->listItem->setText(2, sec->isLaunch() ? QString("Launch") : sec->isBrake() ? QString("Brake Run") : QString("Straight"));
+    }
+    phantomChanges = oldP;
+}
+
+void trackWidget::buildLaunchFrame()
+{
+    mLaunchFrame = new QFrame(this);
+    mLaunchFrame->setFrameShape(ui->straightFrame->frameShape());
+    mLaunchFrame->setFrameShadow(ui->straightFrame->frameShadow());
+    QVBoxLayout* v = new QVBoxLayout(mLaunchFrame);
+    mLaunchTitle = new QLabel(mLaunchFrame);
+    QFont bf = mLaunchTitle->font();
+    bf.setBold(true);
+    mLaunchTitle->setFont(bf);
+    v->addWidget(mLaunchTitle);
+
+    QFormLayout* form = new QFormLayout();
+    mLaunchSpeed = new QDoubleSpinBox(mLaunchFrame);
+    mLaunchSpeed->setDecimals(1);
+    mLaunchSpeed->setRange(0., 1000.);
+    mLaunchSpeed->setKeyboardTracking(false);
+    mLaunchAccel = new QDoubleSpinBox(mLaunchFrame);
+    mLaunchAccel->setDecimals(2);
+    mLaunchAccel->setRange(0.05, 10.);
+    mLaunchAccel->setSingleStep(0.05);
+    mLaunchAccel->setSuffix(" g");
+    mLaunchAccel->setKeyboardTracking(false);
+    mLaunchLength = new QDoubleSpinBox(mLaunchFrame);
+    mLaunchLength->setDecimals(1);
+    mLaunchLength->setRange(0.1, 10000.);
+    mLaunchLength->setKeyboardTracking(false);
+    mLaunchLength->setToolTip(tr("Length of the section. Too short: it ends at the speed reached so far.\n"
+                                 "Longer than needed: the train keeps the target speed for the rest."));
+    mLaunchFromZero = new QCheckBox(tr("Start from Zero"), mLaunchFrame);
+    mLaunchFromZero->setToolTip(tr("The train starts at standstill (e.g. a launch out of the station)\n"
+                                   "instead of with the speed it arrives with."));
+    form->addRow(tr("Target speed"), mLaunchSpeed);
+    form->addRow(tr("Acceleration"), mLaunchAccel);
+    form->addRow(tr("Length"), mLaunchLength);
+    form->addRow(QString(), mLaunchFromZero);
+    v->addLayout(form);
+
+    mLaunchInfo = new QLabel(mLaunchFrame);
+    mLaunchInfo->setWordWrap(true);
+    mLaunchInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    v->addWidget(mLaunchInfo);
+
+    // sits directly below the straight-section frame
+    QWidget* host = ui->straightFrame->parentWidget();
+    QBoxLayout* box = host ? qobject_cast<QBoxLayout*>(host->layout()) : NULL;
+    if(box) box->insertWidget(box->indexOf(ui->straightFrame) + 1, mLaunchFrame);
+    mLaunchFrame->hide();
+
+    connect(mLaunchSpeed, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
+    connect(mLaunchAccel, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
+    connect(mLaunchLength, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
+    connect(mLaunchFromZero, &QCheckBox::toggled, [this](bool){ launchParamsChanged(); });
+}
+
+void trackWidget::setupLaunchFrame()
+{
+    section* sec = selSection ? selSection->sectionData : NULL;
+    if(!sec || !sec->isSpeedSection()) return;
+    bool oldP = phantomChanges;
+    phantomChanges = true;
+    mLaunchTitle->setText(sec->isLaunch() ? tr("Launch") : tr("Brake Run"));
+    mLaunchSpeed->setSuffix(" " + gloParent->mOptions->getSpeedString().trimmed());
+    mLaunchSpeed->setValue(sec->fVel*gloParent->mOptions->getSpeedFactor());
+    mLaunchAccel->setValue(sec->fAccel/F_G);
+    mLaunchLength->setSuffix(" " + gloParent->mOptions->getLengthString().trimmed());
+    mLaunchLength->setValue(sec->fHLength*gloParent->mOptions->getLengthFactor());
+    mLaunchFrame->findChild<QFormLayout*>()->labelForField(mLaunchAccel)->setProperty("text", sec->isLaunch() ? tr("Acceleration") : tr("Deceleration"));
+    mLaunchFromZero->setChecked(sec->bFromZero);
+    mLaunchFromZero->setVisible(sec->isLaunch());
+    phantomChanges = oldP;
+    updateLaunchInfo();
+}
+
+void trackWidget::updateLaunchInfo()
+{
+    section* sec = selSection ? selSection->sectionData : NULL;
+    if(!sec || !sec->isSpeedSection() || sec->type != straight) return;
+    secstraight* st = (secstraight*)sec;
+    float f = gloParent->mOptions->getSpeedFactor();
+    float lf = gloParent->mOptions->getLengthFactor();
+    QString unit = gloParent->mOptions->getSpeedString().trimmed();
+    QString lunit = gloParent->mOptions->getLengthString().trimmed();
+    float v0 = st->launchStartSpeed();
+    float v1 = sec->lNodes.size() ? sec->lNodes.last().fVel : v0;
+    float t = (sec->lNodes.size() - 1)/F_HZ;
+    float needed = st->launchLength();
+    bool nothing = sec->isLaunch() ? (sec->fVel <= v0) : (sec->fVel >= v0);
+
+    QString text = QString("%1 %2 %3 %4\n%5 s  %8  %6 m/s%7")
+            .arg(v0*f, 0, 'f', 1).arg(QChar(0x2192)).arg(v1*f, 0, 'f', 1).arg(unit)
+            .arg(t, 0, 'f', 2).arg(sec->fAccel, 0, 'f', 1).arg(QChar(0x00b2)).arg(QChar(0x00b7));
+    if(nothing) {
+        text += "\n" + (sec->isLaunch() ? tr("Target speed is not above the entry speed - nothing to launch.")
+                                         : tr("Target speed is not below the entry speed - nothing to brake."));
+    } else if(std::fabs(v1 - sec->fVel) > 0.05f) {
+        text += "\n" + tr("Too short: ends at %1 %2. %3 %4 needs %5 %6.")
+                .arg(v1*f, 0, 'f', 1).arg(unit).arg(sec->fVel*f, 0, 'f', 1).arg(unit)
+                .arg(needed*lf, 0, 'f', 1).arg(lunit);
+        mLaunchInfo->setStyleSheet("color: #e8a33d;");
+    } else {
+        text += "\n" + tr("Target reached after %1 %2.").arg(needed*lf, 0, 'f', 1).arg(lunit);
+        mLaunchInfo->setStyleSheet(QString());
+    }
+    if(nothing) mLaunchInfo->setStyleSheet("color: #e8a33d;");
+    mLaunchInfo->setText(text);
+}
+
+void trackWidget::launchParamsChanged()
+{
+    if(phantomChanges) return;
+    section* sec = inTrack->trackData->activeSection;
+    if(!sec || !sec->isSpeedSection()) return;
+    sec->fVel = mLaunchSpeed->value()/gloParent->mOptions->getSpeedFactor();
+    sec->fAccel = mLaunchAccel->value()*F_G;
+    sec->bFromZero = mLaunchFromZero->isChecked();
+    float len = mLaunchLength->value()/gloParent->mOptions->getLengthFactor();
+    if(std::fabs(len - sec->rollFunc->getMaxArgument()) > 1e-4f) sec->rollFunc->setMaxArgument(len);
+    inTrack->trackData->updateTrack(sec, 0);
+    updateLaunchInfo();
+    updateSectionFrame();
+    gloParent->updateInfoPanel();
+    inTrack->graphWidgetItem->redrawGraphs();
 }
 
 void trackWidget::clearSelection()
@@ -263,6 +464,7 @@ void trackWidget::on_sectionListWidget_itemSelectionChanged()
         ui->advancedFrame->hide();
         ui->sectionFrame->hide();
         ui->optionsFrame->hide();
+        mLaunchFrame->hide();
     } else {
         QTreeWidgetItem* selected = ui->sectionListWidget->selectedItems().at(0);
         int index = getSection(selected);
@@ -353,6 +555,15 @@ void trackWidget::on_sectionListWidget_itemSelectionChanged()
             ui->sectionFrame->hide();
             ui->optionsFrame->hide();
             break;
+        }
+
+        {
+            bool speedSec = selSection->sectionData && selSection->sectionData->isSpeedSection();
+            if(speedSec) {
+                ui->straightFrame->hide();
+                setupLaunchFrame();
+            }
+            mLaunchFrame->setVisible(speedSec);
         }
 
         inTrack->trackData->activeSection = selSection->sectionData;
@@ -1053,11 +1264,15 @@ void trackWidget::on_sectionListWidget_customContextMenuRequested(const QPoint &
         menu->addAction("Add Curved Section", this, SLOT(addCurvedSec()));
         menu->addAction("Add Force Section", this, SLOT(addForceSec()));
         menu->addAction("Add Geometric Section", this, SLOT(addGeometricSec()));
+        menu->addAction("Add Launch Section", this, SLOT(addLaunchSec()));
+        menu->addAction("Add Brake Run", this, SLOT(addBrakeSec()));
     } else {
         menu->addAction("Append Straight Section", this, SLOT(appendStraightSec()));
         menu->addAction("Append Curved Section", this, SLOT(appendCurvedSec()));
         menu->addAction("Append Force Section", this, SLOT(appendForceSec()));
         menu->addAction("Append Geometric Section", this, SLOT(appendGeometricSec()));
+        menu->addAction("Append Launch Section", this, SLOT(appendLaunchSec()));
+        menu->addAction("Append Brake Run", this, SLOT(appendBrakeSec()));
         if(selSection != NULL && selSection->type != anchor) {
             menu->addAction("Remove Section", this, SLOT(on_deleteButton_released()));
         }

@@ -40,8 +40,153 @@ void secstraight::changelength(float newlength)
     this->updateSection();
 }
 
+float secstraight::launchStartSpeed()
+{
+    if(isLaunch() && bFromZero) return 0.f;
+    return lNodes.size() ? lNodes[0].fVel : 0.f;
+}
+
+// distance needed to reach the target speed
+float secstraight::launchLength()
+{
+    float v0 = launchStartSpeed();
+    float v1 = fVel;
+    float a = fAccel > 0.01f ? fAccel : 0.01f;
+    if(isLaunch() && v1 <= v0) return 0.f;
+    if(isBrake() && v1 >= v0) return 0.f;
+    return std::fabs(v1*v1 - v0*v0)/(2.f*a);
+}
+
+float secstraight::launchDuration()
+{
+    float a = fAccel > 0.01f ? fAccel : 0.01f;
+    return std::fabs(fVel - launchStartSpeed())/a;
+}
+
+// Launch / brake: the speed changes at a constant rate fAccel (m/s^2) until it reaches fVel.
+// Integrated in fixed time steps of 1/F_HZ like every other section, so node index = ride time
+// and the POV ride / play head show the real acceleration.
+int secstraight::updateLaunch()
+{
+    while(lNodes.size() > 1) {
+        lNodes.removeAt(1);
+    }
+    lNodes[0].updateNorm();
+
+    if(isLaunch() && bFromZero) {
+        lNodes[0].fVel = 0.f;
+        lNodes[0].fEnergy = F_G*(lNodes[0].vPosHeart(parent->fHeart*0.9f).y + lNodes[0].fTotalLength*parent->fFriction);
+    }
+
+    // the section has its own length: the speed changes at fAccel until the target is reached,
+    // then stays constant. Too short: the section simply ends at the speed reached so far.
+    float L = getMaxArgument();
+    if(!(L > 0.01f)) L = 0.01f;
+    fHLength = L;
+
+    float diff = lNodes[0].fRollSpeed;
+    rollFunc->funcList.at(0)->translateValues(diff);
+    rollFunc->translateValues(rollFunc->funcList.at(0));
+
+    const float dt = 1.f/F_HZ;
+    const float a = (isBrake() ? -1.f : 1.f) * (fAccel > 0.01f ? fAccel : 0.01f);
+    const float target = fVel;
+    float v = lNodes[0].fVel;
+    float fCurLength = 0.f;
+    int numNodes = 1;
+    const int maxNodes = 600*(int)F_HZ;    // 10 minutes - guards against nonsense input
+    bool reached = (a > 0.f) ? (v >= target) : (v <= target);
+
+    while(fCurLength < L - 1e-5f && numNodes < maxNodes) {
+        float vNext = v;
+        if(!reached) {
+            vNext = v + a*dt;
+            if((a > 0.f && vNext >= target) || (a < 0.f && vNext <= target)) {
+                vNext = target;
+                reached = true;
+            }
+        }
+        float ds = 0.5f*(v + vNext)*dt;
+        if(ds <= 1e-7f) {
+            if(vNext <= 0.f) break;             // braked to a standstill
+        }
+        if(fCurLength + ds > L) {
+            // last, partial step ends exactly at the section length
+            float rest = L - fCurLength;
+            float t = dt*rest/ds;
+            vNext = v + (vNext - v)*t/dt;
+            ds = rest;
+        }
+        v = vNext;
+
+        lNodes.append(lNodes.last());
+        mnode* prevNode = &lNodes[numNodes-1];
+        mnode* curNode = &lNodes[numNodes];
+
+        curNode->vPos += curNode->vDir*ds;
+        fCurLength += ds;
+
+        curNode->setRoll(rollFunc->getValue(fCurLength)*dt);
+        curNode->forceNormal = -curNode->vNorm.y;
+        curNode->forceLateral = -curNode->vLat.y;
+
+        curNode->fDistFromLast = glm::distance(curNode->vPosHeart(parent->fHeart), prevNode->vPosHeart(parent->fHeart));
+        curNode->fTotalLength += curNode->fDistFromLast;
+        curNode->fHeartDistFromLast = glm::distance(curNode->vPos, prevNode->vPos);
+        curNode->fTotalHeartLength += curNode->fHeartDistFromLast;
+        curNode->fRollSpeed = rollFunc->getValue(fCurLength);
+
+        calcDirFromLast(numNodes);
+        curNode->fAngleFromLast = 0.0;
+        curNode->fDirFromLast = 0.0;
+        curNode->fYawFromLast = 0.0;
+        curNode->fPitchFromLast = 0.0;
+        if(fabs(curNode->fRollSpeed) < 0.001) {
+            curNode->fTrackAngleFromLast = 0.0;
+        }
+
+        curNode->fVel = v;
+        // energy as if the train had this speed here, so following physics sections continue from it
+        curNode->fEnergy = 0.5f*v*v + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+        ++numNodes;
+    }
+
+    while(lNodes.size() > numNodes) {
+        lNodes.removeLast();
+    }
+    if(lNodes.size()) length = lNodes.last().fTotalLength - lNodes.first().fTotalLength;
+    else length = 0;
+    return 0;
+}
+
+template<class S> static void saveLaunchT(section* s, S* file)
+{
+    int version = 1;
+    writeBytes(file, (const char*)&version, sizeof(int));
+    writeBytes(file, (const char*)&s->iLaunch, sizeof(int));
+    writeBytes(file, (const char*)&s->fAccel, sizeof(float));
+    writeBytes(file, (const char*)&s->bFromZero, sizeof(bool));
+}
+
+template<class S> static void loadLaunchT(section* s, S* file)
+{
+    int version = readInt(file);
+    Q_UNUSED(version)
+    s->iLaunch = readInt(file);
+    s->fAccel = readFloat(file);
+    s->bFromZero = readBool(file);
+    if(s->iLaunch < 0 || s->iLaunch > 2) s->iLaunch = 0;
+    if(!(s->fAccel > 0.01f && s->fAccel < 1000.f)) s->fAccel = 1.2f*F_G;
+}
+
+void secstraight::saveLaunch(std::fstream& file)       { saveLaunchT(this, &file); }
+void secstraight::saveLaunch(std::stringstream& file)  { saveLaunchT(this, &file); }
+void secstraight::loadLaunch(std::fstream& file)       { loadLaunchT(this, &file); }
+void secstraight::loadLaunch(std::stringstream& file)  { loadLaunchT(this, &file); }
+
 int secstraight::updateSection(int)
 {
+    if(isSpeedSection()) return updateLaunch();
     //this->rollFunc->setMaxArgument(fHLength);
 
     int numNodes = 1;
@@ -135,7 +280,7 @@ float secstraight::getMaxArgument()
 
 void secstraight::saveSection(std::fstream& file)
 {
-    file << "STR";
+    file << (isSpeedSection() ? "LNC" : "STR");   // LNC = launch / brake (LiquidFVD)
     writeBytes(&file, (const char*)&bSpeed, sizeof(bool));
 
     int namelength = sName.length();
@@ -147,6 +292,7 @@ void secstraight::saveSection(std::fstream& file)
     writeBytes(&file, (const char*)&fVel, sizeof(float));
     writeBytes(&file, (const char*)&fHLength, sizeof(float));
     rollFunc->saveFunction(file);
+    if(isSpeedSection()) saveLaunch(file);
 }
 
 void secstraight::loadSection(std::fstream& file)
@@ -177,7 +323,7 @@ void secstraight::legacyLoadSection(std::fstream& file)
 
 void secstraight::saveSection(std::stringstream& file)
 {
-    file << "STR";
+    file << (isSpeedSection() ? "LNC" : "STR");   // LNC = launch / brake (LiquidFVD)
     writeBytes(&file, (const char*)&bSpeed, sizeof(bool));
 
     int namelength = sName.length();
@@ -189,6 +335,7 @@ void secstraight::saveSection(std::stringstream& file)
     writeBytes(&file, (const char*)&fVel, sizeof(float));
     writeBytes(&file, (const char*)&fHLength, sizeof(float));
     rollFunc->saveFunction(file);
+    if(isSpeedSection()) saveLaunch(file);
 }
 
 void secstraight::loadSection(std::stringstream& file)

@@ -25,6 +25,7 @@
 #include "mainwindow.h"
 #include "funcsnapshot.h"
 #include "section.h"
+#include "secstraight.h"
 #include "function.h"
 
 extern MainWindow* gloParent;
@@ -414,6 +415,14 @@ void undoAction::doUndo()
             inTrack->activeSection->loadSection(*info);
             inTrack->updateTrack(sectionNumber, 0);
         }
+        else if(temp == "LNC")
+        {
+            hTrack->trackWidgetItem->appendStraightSec();
+            inTrack->activeSection->loadSection(*info);
+            ((secstraight*)inTrack->activeSection)->loadLaunch(*info);
+            inTrack->updateTrack(sectionNumber, 0);
+            hTrack->trackWidgetItem->refreshSectionLabels();
+        }
         else if(temp == "CUR")
         {
             hTrack->trackWidgetItem->appendCurvedSec();
@@ -771,6 +780,10 @@ void undoAction::doRedo()
         gloParent->updateProjectWidget();
         break;
     case appendSegment:
+        if(toValue.toInt() >= 100) {            // LiquidFVD launch / brake run
+            hTrack->trackWidgetItem->addSpeedSection(toValue.toInt() - 100, true);
+            break;
+        }
         switch(toValue.toInt())
         {
         case straight:

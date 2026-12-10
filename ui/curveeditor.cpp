@@ -17,6 +17,8 @@
 */
 
 #include "curveeditor.h"
+#include <QWheelEvent>
+#include <cstdlib>
 #include "graphwidget.h"
 #include "mainwindow.h"
 #include "trackhandler.h"
@@ -628,6 +630,26 @@ bool curveEditor::eventFilter(QObject* obj, QEvent* event)
 {
     if(obj != mOwner->plot() || !mOwner->selTrack) return QObject::eventFilter(obj, event);
     QCustomPlot* plot = mOwner->plot();
+
+    if(event->type() == QEvent::Wheel) {
+        // sideways swipe on the trackpad / Shift + wheel: scroll along the ride (and the song);
+        // the normal wheel keeps zooming
+        QWheelEvent* we = static_cast<QWheelEvent*>(event);
+        QPoint px = we->pixelDelta();
+        QPoint an = we->angleDelta();
+        double dx = 0.;
+        if(!px.isNull() && std::abs(px.x()) > std::abs(px.y())) dx = px.x();
+        else if(std::abs(an.x()) > std::abs(an.y())) dx = an.x()/4.;
+        else if(we->modifiers() & Qt::ShiftModifier) dx = (an.y() ? an.y() : px.y())/4.;
+        if(dx != 0.) {
+            QCPRange r = plot->xAxis->range();
+            double perPixel = r.size()/qMax(1, plot->axisRect()->width());
+            plot->xAxis->setRange(r.lower - dx*perPixel, r.upper - dx*perPixel);
+            plot->replot();
+            return true;
+        }
+        return false;
+    }
 
     switch(event->type()) {
     case QEvent::MouseButtonPress: {

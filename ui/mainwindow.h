@@ -79,6 +79,8 @@ namespace Ui {
 class MainWindow;
 }
 
+class QLabel;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -98,6 +100,14 @@ public:
     QList<trackHandler*> getTrackList();
     void updateInfoPanel();
     void updateInfoPanel(mnode* lastnode);
+    void updateInfoPanel(mnode* node, int index);   // index (ride time * F_HZ) also gives the longitudinal g
+
+    // value cursor: the info panel shows the values at a point of the ride instead of the section end
+    bool   valueCursorActive() const { return mValueCursor; }
+    double valueCursorTime() const { return mValueCursorTime; }
+    void   setValueCursor(bool on);
+    void   setValueCursorTime(double trackTime);
+    bool   showValuesAt(double trackTime);          // info panel = values at this ride time
     void openTab(trackHandler* _track);
     void renameTab(trackHandler* _track);
     void sectionChanged();
@@ -213,6 +223,9 @@ private:
     void updateWindowTitle();
 
     QTimer*  autosaveTimer;
+    bool     mValueCursor;
+    double   mValueCursorTime;
+    QLabel*  mInfoLongLabel;
     QAction* darkModeAction;
     updater* mUpdater;
     bool     quitWithoutAsking;

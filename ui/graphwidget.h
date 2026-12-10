@@ -68,6 +68,8 @@ public:
     // rebuilds the bookmark lines drawn into the plot
     void updateBookmarkItems();
     void setPovLineVisible(bool on);
+    // orange line at the value cursor (MainWindow::valueCursorTime)
+    void updateValueCursor();
     timelineStrip* timeline;
 
     // editable functions of the active section that are shown, with their value axis
@@ -95,6 +97,7 @@ private:
     QList<graphHandler*> pGraphList;
     QList<dragLabel*> bezPoints;
     bool phantomChanges;
+    class QCPItemStraightLine* mValueCursorLine;
 };
 
 #endif // GRAPHWIDGET_H
