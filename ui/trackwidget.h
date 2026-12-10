@@ -32,6 +32,11 @@ namespace Ui {
 class trackWidget;
 }
 
+class QFrame;
+class QLabel;
+class QDoubleSpinBox;
+class QCheckBox;
+
 class trackWidget : public QWidget
 {
     Q_OBJECT
@@ -79,6 +84,12 @@ public slots:
     void appendForceSec();
     void appendGeometricSec();
     void appendSection(secType _type);
+    void addLaunchSec();
+    void addBrakeSec();
+    void appendLaunchSec();
+    void appendBrakeSec();
+    void addSpeedSection(int kind, bool append);   // kind 1 = launch, 2 = brake
+    void refreshSectionLabels();
     void on_sectionListWidget_itemSelectionChanged();
 
     void on_deleteButton_released();
@@ -145,6 +156,17 @@ private slots:
 
 private:
     void updateSectionIDs();
+    void buildLaunchFrame();
+    void setupLaunchFrame();
+    void updateLaunchInfo();
+    void launchParamsChanged();
+    QFrame* mLaunchFrame;
+    QLabel* mLaunchTitle;
+    QDoubleSpinBox* mLaunchSpeed;
+    QDoubleSpinBox* mLaunchAccel;
+    QDoubleSpinBox* mLaunchLength;
+    QCheckBox* mLaunchFromZero;
+    QLabel* mLaunchInfo;
     Ui::trackWidget *ui;
     bool phantomChanges;
 };

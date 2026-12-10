@@ -82,6 +82,16 @@ public:
     // Straight Section Parameters
     float fHLength;
 
+    // Launch / brake (a straight section that changes the speed at a constant rate)
+    // iLaunch: 0 = plain straight, 1 = launch, 2 = brake
+    // fVel is the target speed, fAccel the acceleration / deceleration in m/s^2
+    int iLaunch;
+    float fAccel;
+    bool bFromZero;     // launch: the train starts at standstill (e.g. out of the station)
+    bool isLaunch() const { return iLaunch == 1; }
+    bool isBrake() const { return iLaunch == 2; }
+    bool isSpeedSection() const { return iLaunch != 0; }
+
     // Curved Section Parameters
     float fAngle;
     float fRadius;

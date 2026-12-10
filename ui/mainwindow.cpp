@@ -70,6 +70,24 @@ MainWindow::MainWindow(QWidget *parent) :
 
     ui->setupUi(this);
 
+    // longitudinal acceleration (the push into the seat on a launch), next to y / x
+    mValueCursor = false;
+    mValueCursorTime = 0.;
+    mInfoLongLabel = new QLabel(QString("z-Accel:"), ui->infoLateralLabel->parentWidget());
+    mInfoLongLabel->setSizePolicy(ui->infoLateralLabel->sizePolicy());
+    mInfoLongLabel->setMaximumSize(ui->infoLateralLabel->maximumSize());
+    mInfoLongLabel->setFont(ui->infoLateralLabel->font());
+    mInfoLongLabel->setToolTip(tr("Longitudinal acceleration felt by the rider (+ = pressed into the seat, e.g. a launch; - = braking)"));
+    {
+        // the label row is a box layout somewhere inside the info frame
+        QList<QBoxLayout*> boxes = ui->infoLateralLabel->parentWidget()->findChildren<QBoxLayout*>();
+        if(QBoxLayout* own = qobject_cast<QBoxLayout*>(ui->infoLateralLabel->parentWidget()->layout())) boxes.prepend(own);
+        for(int i = 0; i < boxes.size(); ++i) {
+            int at = boxes[i]->indexOf(ui->infoLateralLabel);
+            if(at >= 0) { boxes[i]->insertWidget(at + 1, mInfoLongLabel); break; }
+        }
+    }
+
     glView = new glViewWidget(ui->splitter);
     glView->setObjectName(QStringLiteral("GraphicsView"));
     glView->setMinimumSize(QSize(0, 0));
@@ -629,7 +647,7 @@ void MainWindow::showCurInfoPanel()
     if(!glView->povMode) {
         return;
     }
-    updateInfoPanel(glView->povNode);
+    showValuesAt(glView->povPos/F_HZ);   // speed / g of the train right now
 }
 
 void MainWindow::updateInfoPanel()
@@ -640,13 +658,88 @@ void MainWindow::updateInfoPanel()
 
     trackWidget* temp = (trackWidget*)ui->tabChooser->currentWidget();
     temp->updateSectionFrame();
-    mnode* lastnode;
-    if(curTrack()->lSections.size() != 0 && curTrack()->activeSection != NULL) {
-		lastnode = &curTrack()->activeSection->lNodes[curTrack()->activeSection->lNodes.size()-1];
-	} else {
-        lastnode = curTrack()->anchorNode;
+    track* t = curTrack();
+    if(glView->povMode) {
+        if(showValuesAt(glView->povPos/F_HZ)) return;    // at the train while riding
+    } else if(mValueCursor) {
+        if(showValuesAt(mValueCursorTime)) return;
     }
-    updateInfoPanel(lastnode);
+    mnode* lastnode;
+    int index = -1;
+    if(t->lSections.size() != 0 && t->activeSection != NULL) {
+		lastnode = &t->activeSection->lNodes[t->activeSection->lNodes.size()-1];
+        index = 0;
+        for(int i = 0; i < t->lSections.size(); ++i) {
+            index += t->lSections[i]->lNodes.size()-1;
+            if(t->lSections[i] == t->activeSection) break;
+        }
+	} else {
+        lastnode = t->anchorNode;
+        index = 0;
+    }
+    updateInfoPanel(lastnode, index);
+}
+
+bool MainWindow::showValuesAt(double trackTime)
+{
+    track* t = curTrack();
+    if(!t) return false;
+    int n = t->getNumPoints();
+    int index = (int)(trackTime*F_HZ + 0.5);
+    if(index < 0) index = 0;
+    if(index > n) index = n;
+    mnode* node = t->getPoint(index);
+    if(!node) return false;
+    updateInfoPanel(node, index);
+    return true;
+}
+
+void MainWindow::updateInfoPanel(mnode* node, int index)
+{
+    updateInfoPanel(node);
+    track* t = curTrack();
+    if(!t || !mInfoLongLabel) return;
+    int n = t->getNumPoints();
+    if(index < 0 || n < 1) {
+        mInfoLongLabel->setText(QString("z-Accel: -"));
+        return;
+    }
+    // rider-felt longitudinal g: speed change over time plus the gravity component along the track
+    int i0 = index > 0 ? index-1 : index;
+    int i1 = index < n ? index+1 : index;
+    mnode* a = t->getPoint(i0);
+    mnode* b = t->getPoint(i1);
+    float g = 0.f;
+    if(a && b && i1 > i0) {
+        float dvdt = (b->fVel - a->fVel)*F_HZ/(float)(i1 - i0);
+        g = dvdt/F_G + std::sin(node->getPitch()*F_PI/180.f);
+    }
+    QString str = QString::number(g, 'f', 3);
+    if(!str.startsWith('-')) str.prepend('+');
+    mInfoLongLabel->setText(QString("z-Accel: ").append(str).append(QString("g")));
+}
+
+void MainWindow::setValueCursor(bool on)
+{
+    mValueCursor = on;
+    if(on) mValueCursorTime = playheadTime();
+    if(mGraphWidget) mGraphWidget->updateValueCursor();
+    if(on) showValuesAt(mValueCursorTime);
+    else if(curTrack() && ui->tabChooser->currentIndex() > 0) updateInfoPanel();
+    glView->update();
+}
+
+void MainWindow::setValueCursorTime(double trackTime)
+{
+    track* t = curTrack();
+    if(!t) return;
+    double dur = t->getNumPoints()/F_HZ;
+    if(trackTime < 0.) trackTime = 0.;
+    if(trackTime > dur) trackTime = dur;
+    mValueCursorTime = trackTime;
+    if(mGraphWidget) mGraphWidget->updateValueCursor();
+    if(mValueCursor && !glView->povMode) showValuesAt(trackTime);
+    glView->update();
 }
 
 void MainWindow::updateInfoPanel(mnode* lastnode)
@@ -925,12 +1018,16 @@ void MainWindow::togglePlayback()
     }
 
     double start = playheadTime();
-    if(start*F_HZ >= n - 10 || start < 0.) start = 0.;   // at the end: start over
-
-    // pre-roll: from the start of the ride, the song plays from its beginning and the train
-    // waits in the station until the cue
+    if(start*F_HZ >= n - 10) start = 0.;                  // at the end: start over
     double clock = start;
-    if(start < 0.05 && media->hasMusic() && media->preRoll() && media->cue() > 0.) clock = -media->cue();
+    if(start < 0.) {
+        // play head in the song before the ride: the song plays from there, the train waits
+        if(!media->hasMusic() || start < media->musicStart()) clock = start = 0.;
+    } else if(start < 0.05 && media->hasMusic() && media->preRoll() && media->cue() > 0.) {
+        // pre-roll: from the start of the ride, the song plays from its beginning and the train
+        // waits in the station until the cue
+        clock = -media->cue();
+    }
 
     glView->povPos = (int)((clock > 0. ? clock : 0.) * F_HZ);
     glView->povNode = t->getPoint(glView->povPos);
@@ -961,13 +1058,15 @@ void MainWindow::seekPlayback(double trackTime)
     track* t = curTrack();
     if(!t) return;
     double dur = t->getNumPoints() / F_HZ;
-    if(trackTime < 0.) trackTime = 0.;
+    projectMedia* media = projectMedia::instance();
+    // with a song the play head may sit before the ride (the song runs, the train waits)
+    double minTime = (media->hasMusic() && media->musicStart() < 0.) ? media->musicStart() : 0.;
+    if(trackTime < minTime) trackTime = minTime;
     if(trackTime > dur) trackTime = dur;
 
-    projectMedia* media = projectMedia::instance();
     media->setCursorTime(trackTime);
     if(glView->povMode || media->isPlaying()) {
-        glView->povPos = (int)(trackTime * F_HZ);
+        glView->povPos = (int)((trackTime > 0. ? trackTime : 0.) * F_HZ);
         glView->povNode = t->getPoint(glView->povPos);
         if(media->isPlaying()) media->startPlayback(trackTime);   // re-sync the song
         if(mGraphWidget) mGraphWidget->drawGraph(10);

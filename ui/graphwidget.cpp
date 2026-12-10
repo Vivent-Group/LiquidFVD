@@ -150,6 +150,13 @@ graphWidget::graphWidget(QWidget *parent, trackHandler* _track) :
     connect(ui->plotter->xAxis, SIGNAL(rangeChanged(QCPRange)), timeline, SLOT(refresh()));
     connect(projectMedia::instance(), SIGNAL(bookmarksChanged()), this, SLOT(onBookmarksChanged()));
 
+    // value cursor: hovering the graph moves it, the info panel shows the values at that point
+    mValueCursorLine = NULL;
+    connect(ui->plotter, &QCustomPlot::mouseMove, [this](QMouseEvent* e){
+        if(!gloParent->valueCursorActive() || e->buttons() != Qt::NoButton) return;
+        gloParent->setValueCursorTime(coordToTime(ui->plotter->xAxis->pixelToCoord(e->pos().x())));
+    });
+
     phantomChanges = false;
 }
 
@@ -169,6 +176,29 @@ void graphWidget::setPovLineVisible(bool on)
     item->setCheckState(1, on ? Qt::Checked : Qt::Unchecked);   // draws / hides via on_selTree_itemChanged
 }
 
+void graphWidget::updateValueCursor()
+{
+    bool on = gloParent->valueCursorActive() && selTrack;
+    if(!mValueCursorLine && on) {
+        mValueCursorLine = new QCPItemStraightLine(ui->plotter);
+        ui->plotter->addItem(mValueCursorLine);
+        mValueCursorLine->setSelectable(false);
+        mValueCursorLine->point1->setType(QCPItemPosition::ptPlotCoords);
+        mValueCursorLine->point2->setType(QCPItemPosition::ptPlotCoords);
+        mValueCursorLine->setPen(QPen(QColor(255, 140, 0), 1.5));
+    }
+    if(mValueCursorLine) {
+        mValueCursorLine->setVisible(on);
+        if(on) {
+            double x = timeToCoord(gloParent->valueCursorTime());
+            mValueCursorLine->point1->setCoords(x, 0.0);
+            mValueCursorLine->point2->setCoords(x, 1.0);
+        }
+    }
+    ui->plotter->replot();
+    if(timeline) timeline->refresh();
+}
+
 void graphWidget::onBookmarksChanged()
 {
     updateBookmarkItems();
@@ -181,6 +211,18 @@ double graphWidget::coordToTime(double coord)
     if(!selTrack) return coord;
     track* t = selTrack->trackData;
     if(t->activeSection && t->activeSection->bArgument == DISTANCE) {
+        // before the start / after the end of the ride (song pre-roll etc.): continue linearly
+        int n = t->getNumPoints();
+        mnode* first = t->getPoint(0);
+        mnode* last = t->getPoint(n);
+        if(first && coord < first->fTotalLength) {
+            float v = first->fVel > 1.f ? first->fVel : 10.f;
+            return (coord - first->fTotalLength)/v;
+        }
+        if(last && coord > last->fTotalLength) {
+            float v = last->fVel > 1.f ? last->fVel : 10.f;
+            return n/F_HZ + (coord - last->fTotalLength)/v;
+        }
         return t->getIndexFromDist(coord)/F_HZ;
     }
     return coord;
@@ -193,8 +235,16 @@ double graphWidget::timeToCoord(double time)
     if(t->activeSection && t->activeSection->bArgument == DISTANCE) {
         int n = t->getNumPoints();
         int i = (int)(time*F_HZ + 0.5);
-        if(i < 0) i = 0;
-        if(i > n) i = n;
+        if(i < 0) {
+            mnode* first = t->getPoint(0);
+            float v = first && first->fVel > 1.f ? first->fVel : 10.f;
+            return (first ? first->fTotalLength : 0.) + time*v;
+        }
+        if(i > n) {
+            mnode* last = t->getPoint(n);
+            float v = last && last->fVel > 1.f ? last->fVel : 10.f;
+            return (last ? last->fTotalLength : 0.) + (time - n/F_HZ)*v;
+        }
         mnode* node = t->getPoint(i);
         return node ? node->fTotalLength : 0.;
     }
@@ -372,6 +422,14 @@ void graphWidget::setPlotRanges()
     if(minKey > maxKey) {
         minKey = 0;
         maxKey = 1;
+    }
+    // with a song: it can be scrolled into the song before the cue and after the ride
+    projectMedia* media = projectMedia::instance();
+    if(media->hasMusic() && selTrack) {
+        double songStart = timeToCoord(media->musicStart());
+        double songEnd = timeToCoord(media->musicStart() + media->musicDuration());
+        if(songStart < minKey) minKey = songStart;
+        if(songEnd > maxKey) maxKey = songEnd;
     }
     edge = (ui->plotter->xAxis->range().upper-ui->plotter->xAxis->range().lower)/3.;
     ui->plotter->axisRect()->xLowerBoundary = minKey-edge;
@@ -655,8 +713,7 @@ void graphWidget::redrawGraphs(bool otherArgument)
     setPlotRanges();
     if(editor) editor->refreshMarkers();
     updateBookmarkItems();
-    ui->plotter->replot();
-    if(timeline) timeline->refresh();
+    updateValueCursor();      // replots and refreshes the timeline
 }
 
 void graphWidget::on_plotter_customContextMenuRequested(const QPoint &pos)

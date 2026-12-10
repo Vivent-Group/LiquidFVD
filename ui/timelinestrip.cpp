@@ -54,6 +54,35 @@ static QString formatTime(double t)
     return QString("%1%2:%3").arg(neg ? "-" : "").arg(m).arg(s, 4, 'f', 1, QChar('0'));
 }
 
+// small readable tag: bold text, black or white depending on the background
+static QFont tagFont(const QFont& base)
+{
+    QFont f = base;
+    f.setBold(true);
+    if(f.pointSizeF() > 0 && f.pointSizeF() < 11.) f.setPointSizeF(11.);
+    return f;
+}
+
+static int textWidth(const QFontMetrics& fm, const QString& s)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
+    return fm.horizontalAdvance(s);
+#else
+    return fm.width(s);
+#endif
+}
+
+static void drawTag(QPainter& p, const QRect& r, const QColor& bg, const QString& text)
+{
+    p.setPen(Qt::NoPen);
+    p.setBrush(bg);
+    p.drawRect(r);
+    double lum = 0.299*bg.redF() + 0.587*bg.greenF() + 0.114*bg.blueF();
+    p.setPen(lum > 0.6 ? QColor(10, 10, 12) : QColor(255, 255, 255));
+    p.drawText(r, Qt::AlignCenter, text);
+    p.setBrush(Qt::NoBrush);
+}
+
 // ---------------------------------------------------------------------------
 //  timelineStrip
 // ---------------------------------------------------------------------------
@@ -77,7 +106,14 @@ timelineStrip::timelineStrip(graphWidget* owner)
     mStop->setToolTip(tr("Stop and leave POV view"));
     mStop->setAutoRaise(true);
     mTime = new QLabel(this);
-    mTime->setMinimumWidth(110);
+    mTime->setMinimumWidth(160);
+    {
+        QFont tf = mTime->font();
+        tf.setBold(true);
+        tf.setStyleHint(QFont::Monospace);
+        tf.setFamily(QStringLiteral("Menlo"));
+        mTime->setFont(tf);
+    }
 
     mMusic = new QToolButton(this);
     mMusic->setPopupMode(QToolButton::InstantPopup);
@@ -120,12 +156,14 @@ timelineStrip::timelineStrip(graphWidget* owner)
     connect(owner, &graphWidget::keepFormulaChanged, [this](){
         mKeepFormula->blockSignals(true); mKeepFormula->setChecked(curveEditor::keepFormula()); mKeepFormula->blockSignals(false); });
 
-    QLabel* hint = new QLabel(tr("Click: play head  ·  Double-click: bookmark  ·  Ctrl+drag: move song / cue"), this);
-    QFont f = hint->font();
-    f.setPointSizeF(f.pointSizeF()*0.85);
-    hint->setFont(f);
-    hint->setEnabled(false);
-
+    mCursor = new QToolButton(this);
+    mCursor->setText(QString::fromUtf8("\u2295 ") + tr("Cursor"));
+    mCursor->setCheckable(true);
+    mCursor->setAutoRaise(true);
+    mCursor->setToolTip(tr("Value cursor: move the mouse over the graph or the song strip -\n"
+                           "speed, g forces, pitch, roll ... below show the values at that point\n"
+                           "and an orange ball marks the spot in the 3D view."));
+    connect(mCursor, &QToolButton::toggled, [](bool on){ gloParent->setValueCursor(on); });
     bar->addWidget(mPlay);
     bar->addWidget(mStop);
     bar->addWidget(mTime);
@@ -138,8 +176,9 @@ timelineStrip::timelineStrip(graphWidget* owner)
     bar->addWidget(mMarker);
     bar->addSpacing(8);
     bar->addWidget(mKeepFormula);
+    bar->addSpacing(8);
+    bar->addWidget(mCursor);
     bar->addStretch(1);
-    bar->addWidget(hint);
     v->addLayout(bar);
 
     mWave = new waveView(this);
@@ -170,7 +209,11 @@ double timelineStrip::trackDuration() const
 double timelineStrip::playheadTime() const
 {
     projectMedia* media = projectMedia::instance();
-    if(media->isPlaying() || (glView && glView->povMode && gloParent->mGraphWidget == mOwner)) {
+    if(media->isPlaying()) {
+        double clock = media->playbackTrackTime();
+        return clock < 0. ? clock : glView->povPos / F_HZ;      // pre-roll: the song runs before the ride
+    }
+    if(glView && glView->povMode && gloParent->mGraphWidget == mOwner) {
         return glView->povPos / F_HZ;
     }
     return media->cursorTime();
@@ -240,6 +283,8 @@ waveView::waveView(timelineStrip* strip)
     setMinimumHeight(54);
     setMouseTracking(true);
     setCursor(Qt::IBeamCursor);
+    setToolTip(tr("Click: play head  -  Double-click: bookmark  -  Ctrl+drag: move song / cue\n"
+                  "Swipe sideways / Shift+wheel: scroll  -  Wheel: zoom"));
 }
 
 QSize waveView::sizeHint() const
@@ -284,7 +329,7 @@ void waveView::paintEvent(QPaintEvent*)
     QColor bg      = dark ? QColor(26, 26, 29)  : QColor(250, 250, 252);
     QColor outside = dark ? QColor(38, 38, 42)  : QColor(232, 232, 236);
     QColor wave    = dark ? QColor(80, 160, 240) : QColor(40, 110, 200);
-    QColor text    = dark ? QColor(170, 170, 176) : QColor(90, 90, 96);
+    QColor text    = dark ? QColor(215, 215, 220) : QColor(50, 50, 56);
     p.fillRect(rect(), outside);
 
     if(!g->selTrack) return;
@@ -321,16 +366,12 @@ void waveView::paintEvent(QPaintEvent*)
             p.drawLine(cx, 0, cx, h);
             int ss = (int)std::floor(media->cue()*100. + 0.5);
             QString label = QString::fromUtf8("\u2691 CUE %1:%2").arg(ss/6000).arg((ss%6000)/100., 5, 'f', 2, QChar('0'));
-            QFontMetrics cfm(font());
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
-            int cw = cfm.horizontalAdvance(label);
-#else
-            int cw = cfm.width(label);
-#endif
-            QRect r(cx - cw - 10, h - cfm.height() - 3, cw + 8, cfm.height() + 2);
-            p.fillRect(r, cueColor);
-            p.setPen(Qt::white);
-            p.drawText(r, Qt::AlignCenter, label);
+            p.setFont(tagFont(font()));
+            QFontMetrics cfm(p.font());
+            int cw = textWidth(cfm, label);
+            QRect r(cx - cw - 12, h - cfm.height() - 4, cw + 10, cfm.height() + 3);
+            drawTag(p, r, QColor(20, 150, 80), label);
+            p.setFont(font());
         }
         // song start / end
         p.setPen(QPen(wave.darker(dark ? 60 : 130), 1, Qt::DotLine));
@@ -345,7 +386,8 @@ void waveView::paintEvent(QPaintEvent*)
 
     // bookmarks
     QList<bookmark> marks = media->bookmarks();
-    QFontMetrics fm(font());
+    p.setFont(tagFont(font()));
+    QFontMetrics fm(p.font());
     for(int i = 0; i < marks.size(); ++i) {
         double t = media->bookmarkTrackTime(marks[i], g->selTrack);
         if(t < 0) continue;
@@ -355,15 +397,16 @@ void waveView::paintEvent(QPaintEvent*)
         p.setPen(QPen(c, 2));
         p.drawLine(x, 0, x, h);
         QString label = marks[i].name;
-        #if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
-        int tw = fm.horizontalAdvance(label);
-#else
-        int tw = fm.width(label);
-#endif
-        QRect r(x+2, 1, tw+8, fm.height()+2);
-        p.fillRect(r, c);
-        p.setPen(Qt::white);
-        p.drawText(r, Qt::AlignCenter, label);
+        QRect r(x+2, 1, textWidth(fm, label)+10, fm.height()+3);
+        drawTag(p, r, c, label);
+    }
+    p.setFont(font());
+
+    // value cursor
+    if(gloParent->valueCursorActive()) {
+        int cx = pixelAtTime(gloParent->valueCursorTime());
+        p.setPen(QPen(QColor(255, 140, 0), 2));
+        p.drawLine(cx, 0, cx, h);
     }
 
     // play head
@@ -396,6 +439,9 @@ void waveView::mouseMoveEvent(QMouseEvent* e)
     if(mScrubbing) {
         gloParent->seekPlayback(timeAtPixel(e->pos().x()));
         return;
+    }
+    if(gloParent->valueCursorActive() && e->buttons() == Qt::NoButton) {
+        gloParent->setValueCursorTime(timeAtPixel(e->pos().x()));
     }
     setCursor(bookmarkAt(e->pos().x()) >= 0 ? Qt::PointingHandCursor : Qt::IBeamCursor);
 }

@@ -1890,13 +1890,26 @@ void glViewWidget::collectBookmarks(trackHandler* _track, QList<glm::vec3>& posi
 {
 	projectMedia* media = projectMedia::instance();
 	QList<bookmark> marks = media->bookmarks();
-	if(marks.isEmpty()) return;
 
 	track* t = _track->trackData;
 	// song bookmarks belong to the track that is being ridden / edited
 	bool isCurrent = gloParent->curTrack() == t;
 	glm::mat4 anchorBase = glm::translate(t->startPos) * glm::rotate(TO_RAD(t->startYaw-90.f), glm::vec3(0.f, 1.f, 0.f));
 	int numPoints = t->getNumPoints();
+
+	// value cursor: an orange ball where the values in the info panel belong
+	if(isCurrent && gloParent->valueCursorActive() && !povMode)
+	{
+		int index = (int)(gloParent->valueCursorTime()*F_HZ + 0.5);
+		if(index > numPoints) index = numPoints;
+		mnode* node = t->getPoint(index < 0 ? 0 : index);
+		if(node)
+		{
+			glm::vec3 local = node->vPos - 2.0f*node->vNorm;
+			positions.append(glm::vec3(anchorBase * glm::vec4(local, 1.f)));
+			colors.append(glm::vec3(1.f, 0.55f, 0.f));
+		}
+	}
 
 	for(int i = 0; i < marks.size(); ++i)
 	{

@@ -41,6 +41,9 @@ section::section(track* getParent, enum secType _type, mnode* first)
         rollFunc = NULL;
     }
     type = _type;
+    iLaunch = 0;
+    fAccel = 1.2f*F_G;
+    bFromZero = false;
 }
 
 section::~section()

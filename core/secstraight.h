@@ -36,6 +36,16 @@ public:
     virtual float getMaxArgument();
     virtual bool isLockable(func* _func);
     virtual bool isInFunction(int index, subfunc* func);
+
+    // launch / brake
+    int updateLaunch();
+    float launchStartSpeed();
+    float launchLength();
+    float launchDuration();
+    void saveLaunch(std::fstream& file);
+    void saveLaunch(std::stringstream& file);
+    void loadLaunch(std::fstream& file);
+    void loadLaunch(std::stringstream& file);
 };
 
 #endif // SECSTRAIGHT_H

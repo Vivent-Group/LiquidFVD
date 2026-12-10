@@ -328,7 +328,9 @@ double projectMedia::playbackTrackTime()
 
 void projectMedia::setCursorTime(double t)
 {
-    mCursor = t < 0. ? 0. : t;
+    // before the ride only while a song plays there (pre-roll part of the song)
+    double minT = (hasMusic() && musicStart() < 0.) ? musicStart() : 0.;
+    mCursor = t < minT ? minT : t;
 }
 
 // ---------------------------------------------------------------------------

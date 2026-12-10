@@ -51,6 +51,16 @@ LiquidFVD has its own app identity, so it can be installed next to an old FVD++.
   without going full screen. Stop: Ctrl+Shift+P.
 - **3D flying** - right-click the 3D view, then W A S D / arrows, Q / E down / up, Shift faster, Esc to stop.
 - **Updates** - LiquidFVD finds new releases on GitHub and installs them by itself (macOS).
+- **Launch & Brake Run** - new section types (Add > Launch Section / Brake Run). Set target
+  speed and acceleration (in g); LiquidFVD works out length and duration (e.g. "0 → 160 km/h in
+  2.27 s, 100.7 m"). *Start from Zero*: the train launches from standstill. The speed really
+  changes at that rate, so graphs, the info bar and the POV ride show the true launch.
+  Projects with launches need LiquidFVD (FVD++ 0.79 cannot read these sections).
+- **Value cursor** - the ⌖ Cursor button below the graph: hover the graph or the song strip and
+  the info bar shows speed, pitch, roll, y / x / **z-Accel** (z = longitudinal, the push into the
+  seat) at that point; an orange ball marks it in 3D. While riding, the bar shows the train's values.
+- **Song before the cue** - the song strip scrolls past the start of the ride into the part of
+  the song before the cue (swipe sideways / Shift + wheel); the play head can sit there too.
 - **Bookmarks** - Ctrl+M or double-click the strip. Pink = pinned to the song, orange = pinned
   to the ride. Shown in the graph and as balls above the track in 3D.
   Music and bookmarks are saved as `<project>.timeline.json` next to the project.
