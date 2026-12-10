@@ -223,7 +223,7 @@ macx {
     INCLUDEPATH += "/usr/local/include/"
     DEFINES += GL_SILENCE_DEPRECATION
 
-    LIBS += -framework Foundation -framework Cocoa
+    LIBS += -framework Foundation -framework Cocoa -framework ApplicationServices
     no3ds {
         DEFINES += FVD_NO_LIB3DS
     } else {
@@ -235,7 +235,9 @@ macx {
     QMAKE_CXXFLAGS_X86_64 = $$QMAKE_CFLAGS_X86_64
     QMAKE_CXXFLAGS_RELEASE += -O2
 
+    HEADERS += osx/MouseLook.h
     OBJECTIVE_SOURCES += \
+        osx/MouseLook.mm \
         osx/Document.mm \
         osx/MainDelagate.mm \
         osx/NSApplicationMain.mm
