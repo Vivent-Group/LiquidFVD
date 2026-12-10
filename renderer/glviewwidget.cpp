@@ -926,6 +926,8 @@ void glViewWidget::mousePressEvent(QMouseEvent *event)
 			mousePos.setY(this->mapToGlobal(QPoint(this->mapFromGlobal(mousePos).x(), this->height()-80)).y());
 		}
 		this->cursor().setPos(mousePos);
+		lookLast = mousePos;
+		lookAccum = QPointF(0., 0.);
 
 		this->setFocus();
 		this->grabKeyboard();
@@ -968,9 +970,23 @@ bool glViewWidget::eventFilter(QObject* obj, QEvent* event)
 	return QGLWidget::eventFilter(obj, event);
 }
 
+// Mouse look: the camera turns by how far the mouse moved (event deltas), never by the distance
+// between the cursor and a fixed point - on macOS moving the cursor back is not reliable, which made
+// the view spin on its own. The cursor is only put back to the middle when it gets near the edge.
 void glViewWidget::mouseMoveEvent(QMouseEvent *event)
 {
-
+	if(!moveMode) return;
+	QPoint g = event->globalPos();
+	lookAccum += QPointF(g - lookLast);
+	lookLast = g;
+	QPoint local = mapFromGlobal(g);
+	int margin = qMin(width(), height())/4;
+	if(local.x() < margin || local.y() < margin || local.x() > width()-margin || local.y() > height()-margin)
+	{
+		QPoint c = mapToGlobal(QPoint(width()/2, height()/2));
+		QCursor::setPos(c);
+		lookLast = c;
+	}
 }
 
 void glViewWidget::keyPressEvent(QKeyEvent *event)
@@ -1425,8 +1441,11 @@ void glViewWidget::moveCamera()
 	}
 
 	if(moveMode) {
-		float rotateX = 0.25f * (mousePos.x() - cursor().pos().x());
-		float rotateY = 0.25f * (mousePos.y() - cursor().pos().y());
+		// 0.12 degrees per pixel the mouse moved since the last frame, at most 20 degrees per frame
+		const float degPerPixel = 0.12f;
+		float rotateX = qBound(-20.f, -degPerPixel*(float)lookAccum.x(), 20.f);
+		float rotateY = qBound(-20.f, -degPerPixel*(float)lookAccum.y(), 20.f);
+		lookAccum = QPointF(0., 0.);
 		float sign = 1.f;
 		glm::vec3 up = glm::cross(freeFlySide, freeFlyDir);
 		if(up.y < 0)
@@ -1440,7 +1459,6 @@ void glViewWidget::moveCamera()
 			freeFlyDir = glm::angleAxis(TO_RAD(rotateY), freeFlySide)*freeFlyDir;
 			//freeFlyDir = glm::vec3(glm::rotate(, glm::cross(freeFlyDir, glm::vec3(0.f, 1.f, 0.f))) * glm::vec4(freeFlyDir, 0.f));
 		}
-		this->cursor().setPos(mousePos);
 	}
 
 	if(!povMode)

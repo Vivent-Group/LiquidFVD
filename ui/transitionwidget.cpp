@@ -652,8 +652,12 @@ void transitionWidget::on_prependButton_released()
 void transitionWidget::on_removeButton_released()
 {
     trackHandler* inTrack = mParent->selTrack;
+    if(!selectedFunc || !inTrack || !inTrack->trackData->activeSection) return;
     func* parentFunc = selectedFunc->parent;
+    if(parentFunc->funcList.size() <= 1) return;     // the last transition of a function cannot be removed
     int pos = parentFunc->getSubfuncNumber(selectedFunc);
+    // removeSubFunction deletes selectedFunc - read what is needed afterwards first
+    float minArg = selectedFunc->minArgument;
 
     if(!inTrack->mUndoHandler->busy)
     {
@@ -663,7 +667,8 @@ void transitionWidget::on_removeButton_released()
     }
 
     parentFunc->removeSubFunction(pos);
-    if(pos == selectedFunc->parent->funcList.size())
+    selectedFunc = NULL;
+    if(pos >= parentFunc->funcList.size())
     {
         mParent->selFunc = parentFunc->funcList[pos-1];
         this->changeSubfunc(parentFunc->funcList[pos-1]);
@@ -673,7 +678,7 @@ void transitionWidget::on_removeButton_released()
         mParent->selFunc = parentFunc->funcList[pos];
         this->changeSubfunc(parentFunc->funcList[pos]);
     }
-    inTrack->trackData->updateTrack(inTrack->trackData->activeSection, (int)(selectedFunc->minArgument*F_HZ-1.5f));
+    inTrack->trackData->updateTrack(inTrack->trackData->activeSection, (int)(minArg*F_HZ-1.5f));
     mParent->redrawGraphs();
 
     if(inTrack->trackData->activeSection->type == straight)

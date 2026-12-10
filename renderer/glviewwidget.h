@@ -122,6 +122,8 @@ private:
     void legacyDrawTrack(trackHandler* _track);
 
     QPoint mousePos;
+    QPoint lookLast;            // mouse look: last cursor position seen
+    QPointF lookAccum;          // mouse look: movement not applied to the camera yet (pixels)
 
     glm::vec3 freeFlyPos;
     glm::vec3 freeFlyDir;
