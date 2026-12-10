@@ -14,7 +14,7 @@ if [ "$(uname -s)" != Darwin ]; then echo "Nur für macOS." >&2; exit 1; fi
 
 if ! xcode-select -p >/dev/null 2>&1; then
   say "Die Xcode-Befehlszeilenwerkzeuge fehlen. Es öffnet sich ein Installationsfenster."
-  xcode-select --install || true
+  xcode-select --install </dev/null || true
   echo "Nach der Installation diesen Befehl einfach noch einmal ausführen."
   exit 1
 fi
@@ -30,7 +30,7 @@ fi
 eval "$("$BREW" shellenv)"
 
 say "Qt 5 (Homebrew) – beim ersten Mal dauert das ein paar Minuten"
-brew list qt@5 >/dev/null 2>&1 || brew install qt@5
+brew list qt@5 >/dev/null 2>&1 || brew install qt@5 </dev/null   # must not eat the piped script
 QT="$(brew --prefix qt@5)"
 export PATH="$QT/bin:$PATH"
 
