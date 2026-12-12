@@ -23,6 +23,10 @@
 #include "lenassert.h"
 #include "trackwidget.h"
 #include <QFileDialog>
+#include <QFile>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QStandardPaths>
 #include <QPushButton>
 #include <fstream>
 
@@ -51,7 +55,7 @@ exportUi::exportUi(QWidget *parent, projectWidget* _project): QDialog(parent), u
     this->setFixedSize(435, 300);
 #endif
 
-    this->cFile = NULL;
+    this->cFile.clear();
     this->project = _project;
     this->fPerNode = 2.0f;
 
@@ -101,11 +105,12 @@ void exportUi::doExport()
     track* tTrack = project->trackList[curTrackIndex]->trackData;
 
     if (!fileName.isEmpty()) {
-        this->cFile = fileName.toLocal8Bit().data();
-        fstream* fout = new fstream(this->cFile, ios::out | ios::binary);
+        this->cFile = QFile::encodeName(fileName);
+        fstream* fout = new fstream(this->cFile.constData(), ios::out | ios::binary);
 
-        if(fout == NULL) {
-            lenAssert(0 && "File Stream is NULL");
+        if(!fout->is_open()) {
+            delete fout;
+            QMessageBox::warning(gloParent, tr("Export"), tr("Could not write %1").arg(fileName));
             return;
         }
 
@@ -150,11 +155,12 @@ void exportUi::doExport2()
     track* tTrack = project->trackList[curTrackIndex]->trackData;
 
     if (!fileName.isEmpty()) {
-        this->cFile = fileName.toLocal8Bit().data();
-        fstream* fout = new fstream(this->cFile, ios::out | ios::binary);
+        this->cFile = QFile::encodeName(fileName);
+        fstream* fout = new fstream(this->cFile.constData(), ios::out | ios::binary);
 
-        if(fout == NULL) {
-            lenAssert(0 && "File Stream is NULL");
+        if(!fout->is_open()) {
+            delete fout;
+            QMessageBox::warning(gloParent, tr("Export"), tr("Could not write %1").arg(fileName));
             return;
         }
 
@@ -197,8 +203,12 @@ void exportUi::doNL2Export()
     track* tTrack = project->trackList[curTrackIndex]->trackData;
 
     if (!fileName.isEmpty()) {
-        this->cFile = fileName.toLocal8Bit().data();
-        FILE* fout = fopen(cFile, "w");
+        this->cFile = QFile::encodeName(fileName);
+        FILE* fout = fopen(cFile.constData(), "w");
+        if(!fout) {
+            QMessageBox::warning(gloParent, tr("Export"), tr("Could not write %1").arg(fileName));
+            return;
+        }
 
         fprintf(fout, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         fprintf(fout, "<root>\n");
@@ -240,7 +250,12 @@ void exportUi::on_buttonBox_accepted()
     } else {
         filter = QString("NL Element (*.nlelem)");
     }
-    fileName = QFileDialog::getSaveFileName(gloParent, "Save File", ".", filter, 0, 0);
+    // start next to the project (".") is the root folder of a Mac app bundle - not writable)
+    QString startDir = gloParent->projectFileName().isEmpty()
+            ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+            : QFileInfo(gloParent->projectFileName()).absolutePath();
+    fileName = QFileDialog::getSaveFileName(gloParent, "Save File", startDir, filter, 0, 0);
+    if(fileName.isEmpty()) return;
 
     switch(ui->exportTypeBox->currentIndex()) {
     case 0:

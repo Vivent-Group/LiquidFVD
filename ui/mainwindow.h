@@ -108,6 +108,7 @@ public:
     void   setValueCursor(bool on);
     void   setValueCursorTime(double trackTime);
     bool   showValuesAt(double trackTime);          // info panel = values at this ride time
+    QString projectFileName() const { return currentFileName; }
     void openTab(trackHandler* _track);
     void renameTab(trackHandler* _track);
     void sectionChanged();
