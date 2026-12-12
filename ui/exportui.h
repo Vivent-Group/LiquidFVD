@@ -58,7 +58,7 @@ private slots:
 
 private:
     Ui::Exportui *ui;
-    const char* cFile;
+    QByteArray cFile;      // owns the encoded path (a pointer into a temporary used to dangle)
     projectWidget* project;
     float fPerNode;
     bool phantomChanges;
