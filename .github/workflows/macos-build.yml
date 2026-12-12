@@ -48,6 +48,31 @@ jobs:
           mkdir -p dist
           cp -R LiquidFVD.app dist/LiquidFVD.app
           macdeployqt dist/LiquidFVD.app -always-overwrite
+          # macdeployqt misses libraries that Homebrew links via @loader_path/../lib or @rpath
+          # (e.g. libbrotlicommon behind freetype) - bundle them and point the references inside
+          FW=dist/LiquidFVD.app/Contents/Frameworks
+          for pass in 1 2 3 4; do
+            changed=0
+            for lib in "$FW"/*.dylib "$FW"/*.framework/Versions/5/Qt* dist/LiquidFVD.app/Contents/PlugIns/*/*.dylib; do
+              [ -f "$lib" ] || continue
+              for dep in $(otool -L "$lib" | tail -n +2 | awk '{print $1}' | grep -E '^(@loader_path|@rpath|/opt/homebrew|/usr/local)'); do
+                name=$(basename "$dep")
+                [ "$name" = "$(basename "$lib")" ] && continue
+                case "$dep" in */Qt*.framework/*) continue;; esac
+                if [ ! -f "$FW/$name" ]; then
+                  src=$(ls /opt/homebrew/lib/"$name" 2>/dev/null || find /opt/homebrew/opt -name "$name" -print -quit)
+                  [ -n "$src" ] || { echo "::warning::cannot find $name for $lib"; continue; }
+                  cp -L "$src" "$FW/$name"; chmod u+w "$FW/$name"
+                  install_name_tool -id "@executable_path/../Frameworks/$name" "$FW/$name"
+                  echo "bundled $name"
+                fi
+                chmod u+w "$lib"
+                install_name_tool -change "$dep" "@executable_path/../Frameworks/$name" "$lib"
+                changed=1
+              done
+            done
+            [ $changed -eq 0 ] && break
+          done
           # ad-hoc signature so Apple Silicon runs the bundle after Qt was copied in
           codesign --force --deep --sign - dist/LiquidFVD.app
           V="v$LIQUIDFVD_VERSION"
