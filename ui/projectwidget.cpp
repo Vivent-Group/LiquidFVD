@@ -24,6 +24,8 @@
 #include "importui.h"
 #include "undohandler.h"
 #include "nolimitsimporter.h"
+#include "nl2elemimporter.h"
+#include <QMessageBox>
 #include "mainwindow.h"
 #include "undoaction.h"
 #include "trackmesh.h"
@@ -132,6 +134,7 @@ void projectWidget::on_addButton_released()
     menu->addAction("From other FVD Project", this, SLOT(importFromProject()));
     menu->addAction("Import NoLimits 1 Track", this, SLOT(importNLTrack()));
     menu->addAction("Import NoLimits 2 CSV", this, SLOT(importNoLimitsCSV()));
+        menu->addAction("Import NoLimits 2 Element (.nl2elem)", this, SLOT(importNL2Element()));
     menu->addAction("Import from Pointlist", this, SLOT(importPointList()));
 
     menu->popup(this->cursor().pos());
@@ -218,6 +221,28 @@ void projectWidget::importNoLimitsCSV()
 
         dynamic_cast<secnlcsv *>(newTrack->trackData->lSections[0])->loadTrack(fileName);
     }
+}
+
+void projectWidget::importNL2Element()
+{
+    QString fileName = QFileDialog::getOpenFileName(gloParent, tr("Import NoLimits 2 Element"),
+                                                    QString(), tr("NoLimits 2 Element (*.nl2elem)"));
+    if(fileName.isEmpty()) return;
+
+    QList<mnode> nodes;
+    QString err;
+    if(!::importNL2Element(fileName, nodes, &err)) {
+        QMessageBox::warning(gloParent, tr("Import"), err);
+        return;
+    }
+    newEmptyTrack();
+    trackHandler* newTrack = trackList.back();
+    newTrack->trackData->name = QFileInfo(fileName).completeBaseName();
+    newTrack->trackWidgetItem->addSection(nolimitscsv);
+    dynamic_cast<secnlcsv *>(newTrack->trackData->lSections[0])->setNodes(nodes);
+    newTrack->trackWidgetItem->setNames();
+    gloParent->displayStatusMessage(tr("Imported %1 (%2 m)").arg(QFileInfo(fileName).fileName())
+                                    .arg(newTrack->trackData->lSections[0]->length, 0, 'f', 1));
 }
 
 void projectWidget::importPointList()
@@ -504,12 +529,14 @@ void projectWidget::on_trackListWidget_customContextMenuRequested(const QPoint &
         menu->addAction("Import Track from Project", this, SLOT(importFromProject()));
         menu->addAction("Import NoLimits 1 Track", this, SLOT(importNLTrack()));
         menu->addAction("Import NoLimits 2 CSV", this, SLOT(importNoLimitsCSV()));
+        menu->addAction("Import NoLimits 2 Element (.nl2elem)", this, SLOT(importNL2Element()));
         menu->addAction("Import from Pointlist", this, SLOT(importPointList()));
     } else {
         menu->addAction("New Empty Track", this, SLOT(newEmptyTrack()));
         menu->addAction("Import Track from Project", this, SLOT(importFromProject()));
         menu->addAction("Import NoLimits 1 Track", this, SLOT(importNLTrack()));
         menu->addAction("Import NoLimits 2 CSV", this, SLOT(importNoLimitsCSV()));
+        menu->addAction("Import NoLimits 2 Element (.nl2elem)", this, SLOT(importNL2Element()));
         menu->addAction("Import from Pointlist", this, SLOT(importPointList()));
         if(selTrack != NULL) {
             menu->addAction("Edit Track", this, SLOT(on_editButton_released()));

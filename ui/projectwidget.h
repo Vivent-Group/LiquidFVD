@@ -67,6 +67,7 @@ public slots:
     void importPointList();
 
     void importNoLimitsCSV();
+    void importNL2Element();
 
     void on_deleteButton_released();
 
