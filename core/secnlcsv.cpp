@@ -3,74 +3,123 @@
 #include <fstream>
 #include <QFile>
 #include <QDebug>
+#include <cmath>
+#include <limits>
 
 using namespace std;
 
 secnlcsv::secnlcsv(track* getParent, mnode* first) : section(getParent, nolimitscsv, first) {}
 
+// The imported geometry is ridden with the same physics as every other section: 1 ms steps,
+// energy minus friction and air resistance, so speed, g forces and the POV ride are real.
 int secnlcsv::updateSection(int node)
 {
     Q_UNUSED(node);
 
-    initDistances();
-
     while(lNodes.size() > 1) {
         lNodes.removeLast();
     }
-
     lNodes[0].updateNorm();
-
-    if(!csvNodes.size())
+    length = 0.0f;
+    if(csvNodes.size() < 2)
         return 0;
-
-    float velocity = parent->anchorNode->fVel;
-    float nodeDist = velocity / F_HZ;
-
-    int numNode = 0;
+    initDistances();
 
     float trackLength = csvNodes.last().fTotalLength;
+    float energy = lNodes[0].fEnergy;
+    float v = lNodes[0].fVel;
+    const float vMin = qMax(0.5f, parent->anchorNode->fVel);
+    float s = 0.f;
+    int numNode = 0;
+    const int maxNodes = 3600*(int)F_HZ;
 
-    int totalNumOfNodes = floor(trackLength / nodeDist);
-    nodeDist = trackLength / totalNumOfNodes;
-
-    length = 0.0f;
-
-    for(int i=0; i <= totalNumOfNodes; i++) {
-        mnode node = getNodeAtDistance(i * nodeDist);
-
+    while(numNode < maxNodes) {
+        mnode geo = getNodeAtDistance(s);
         if(numNode) {
             lNodes.append(lNodes.back());
         }
-
         mnode *currentNode = &lNodes[numNode];
-        currentNode->vPos = node.vPos;
-        currentNode->vDir = node.vDir;
-        currentNode->vLat = node.vLat;
-        currentNode->fVel = velocity;
-        currentNode->fDistFromLast = 0.0f;
-
+        currentNode->vPos = geo.vPos;
+        currentNode->vDir = glm::normalize(geo.vDir);
+        currentNode->vLat = glm::normalize(geo.vLat - glm::dot(geo.vLat, currentNode->vDir)*currentNode->vDir);
         currentNode->updateNorm();
         currentNode->fRoll = glm::degrees(atan2(currentNode->vLat.y, -currentNode->vNorm.y));
         currentNode->fRollSpeed = 0.0f;
-
+        currentNode->fDistFromLast = 0.0f;
+        currentNode->fHeartDistFromLast = 0.0f;
         if(numNode) {
             mnode *lastNode = &lNodes[numNode - 1];
-
-            currentNode->fRollSpeed = (currentNode->fRoll - lastNode->fRoll) * F_HZ;
-
+            float dRoll = currentNode->fRoll - lastNode->fRoll;
+            while(dRoll > 180.f) dRoll -= 360.f;           // no spikes where the roll angle wraps
+            while(dRoll < -180.f) dRoll += 360.f;
+            currentNode->fRollSpeed = dRoll * F_HZ;
             currentNode->fHeartDistFromLast = glm::distance(currentNode->vPos, lastNode->vPos);
             currentNode->fTotalHeartLength += currentNode->fHeartDistFromLast;
-
             currentNode->fDistFromLast = glm::distance(currentNode->vPosHeart(parent->fHeart), lastNode->vPosHeart(parent->fHeart));
             currentNode->fTotalLength += currentNode->fDistFromLast;
-
             calcDirFromLast(numNode);
+
+            energy -= v*v*v/F_HZ * parent->fResistance;
+            float pot = F_G*(currentNode->vPosHeart(parent->fHeart*0.9f).y + currentNode->fTotalLength*parent->fFriction);
+            float e = energy - pot;
+            v = e > 0.f ? std::sqrt(2.f*e) : 0.f;
+            // the element carries no lifts or launches: the anchor speed works as the minimum
+            // speed (like a chain lift), so the train never stalls on the imported track
+            if(v < vMin) {
+                v = vMin;
+                energy = 0.5f*v*v + pot;
+            }
         }
+        currentNode->fVel = v;
+        currentNode->fEnergy = energy;
+        length += currentNode->fDistFromLast;
+        ++numNode;
 
-        this->length += currentNode->fDistFromLast;
-
-        numNode++;
+        if(s >= trackLength - 1e-4f) break;
+        if(v < 0.1f) {
+            qWarning("imported track: the train stops after %.1f m", s);
+            break;
+        }
+        // like every section: the train speed belongs to the rail line (heart offset), the nodes
+        // lie on the heart line - so step along the heart line by v/F_HZ measured on the rails
+        float ds = v/F_HZ;
+        if(std::fabs(parent->fHeart) > 1e-4f && s + ds < trackLength) {
+            mnode cand = getNodeAtDistance(s + ds);
+            glm::vec3 cDir = glm::normalize(cand.vDir);
+            glm::vec3 cLat = glm::normalize(cand.vLat - glm::dot(cand.vLat, cDir)*cDir);
+            glm::vec3 cNorm = glm::cross(cDir, cLat);
+            float rail = glm::distance(cand.vPos + parent->fHeart*cNorm, currentNode->vPos + parent->fHeart*currentNode->vNorm);
+            if(rail > 1e-6f) ds *= qBound(0.5f, ds/rail, 2.f);
+        }
+        s = qMin(trackLength, s + ds);
     }
+
+    // g forces from the curvature of the heart line (+ gravity), over +-0.5 m to stay smooth
+    const float h = 1.0f;
+    for(int i = 0; i < lNodes.size(); ++i) {
+        mnode* n = &lNodes[i];
+        float d = n->fTotalHeartLength - lNodes[0].fTotalHeartLength;
+        glm::vec3 pm = getNodeAtDistance(qMax(0.f, d - h)).vPos;
+        glm::vec3 p0 = getNodeAtDistance(d).vPos;
+        glm::vec3 pp = getNodeAtDistance(qMin(trackLength, d + h)).vPos;
+        float hm = d - qMax(0.f, d - h), hp = qMin(trackLength, d + h) - d;
+        glm::vec3 curv(0.f);
+        if(hm > 1e-3f && hp > 1e-3f) {
+            curv = 2.f*((pp - p0)/hp - (p0 - pm)/hm)/(hm + hp);
+        }
+        // same convention as the force sections: normal = heart-line speed squared x curvature,
+        // lateral = heart-line speed x train speed x curvature
+        float vh = (i ? n->fHeartDistFromLast : (lNodes.size() > 1 ? lNodes[1].fHeartDistFromLast : 0.f))*F_HZ;
+        n->forceNormal = -(n->vNorm.y + glm::dot(curv, n->vNorm)*vh*vh/F_G);
+        n->forceLateral = -(n->vLat.y + glm::dot(curv, n->vLat)*vh*n->fVel/F_G);
+    }
+    return 0;
+}
+
+void secnlcsv::setNodes(const QList<mnode>& nodes)
+{
+    csvNodes = nodes;
+    parent->updateTrack(0, 0);
 }
 
 void secnlcsv::initDistances() {
@@ -89,38 +138,20 @@ void secnlcsv::initDistances() {
 }
 
 mnode secnlcsv::getNodeAtDistance(float distance) {
-    int left = 0;
-    int right = csvNodes.size() - 1;
-    float range;
-    int pos;
-
+    // binary search for the node pair around `distance` (always defined, also outside the range)
     if(!csvNodes.size()) return mnode();
-
-    while(distance >= csvNodes.at(left).fTotalLength && distance <= csvNodes.at(right).fTotalLength) {
-        range = csvNodes.at(right).fTotalLength - csvNodes.at(left).fTotalLength;
-
-        pos = left + (int)(((double)right - left) * (distance - csvNodes.at(left).fTotalLength) / range);
-
-        if(distance > csvNodes.at(pos).fTotalLength) left = pos + 1;
-        else if(distance < csvNodes.at(pos).fTotalLength) right = pos - 1;
-        else break;
+    if(distance <= csvNodes.first().fTotalLength) return csvNodes.first();
+    if(distance >= csvNodes.last().fTotalLength) return csvNodes.last();
+    int lo = 0, hi = csvNodes.size() - 1;
+    while(hi - lo > 1) {
+        int mid = (lo + hi)/2;
+        if(csvNodes.at(mid).fTotalLength <= distance) lo = mid; else hi = mid;
     }
-
-    if(pos >= csvNodes.size() - 1) {
-        return csvNodes.last();
-    }
-
-    mnode currentNode = csvNodes.at(pos);
-    mnode nextNode = csvNodes.at(pos + 1);
-
-    float t = 0;
-    float nodesDistanceDiff = nextNode.fTotalLength - currentNode.fTotalLength;
-    float distanceDiff = distance - currentNode.fTotalLength;
-
-    if (nodesDistanceDiff > std::numeric_limits<float>::epsilon()) {
-        t = fmax(fmin(distanceDiff / nodesDistanceDiff, 1.0f), 0.0f);
-    } else t = 0.5f;
-
+    const mnode& currentNode = csvNodes.at(lo);
+    const mnode& nextNode = csvNodes.at(hi);
+    float span = nextNode.fTotalLength - currentNode.fTotalLength;
+    float t = span > std::numeric_limits<float>::epsilon() ? (distance - currentNode.fTotalLength)/span : 0.5f;
+    t = fmax(fmin(t, 1.0f), 0.0f);
     mnode resultNode;
     resultNode.vPos = currentNode.vPos + ((nextNode.vPos - currentNode.vPos) * t);
     resultNode.vDir = currentNode.vDir + ((nextNode.vDir - currentNode.vDir) * t);

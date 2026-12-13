@@ -86,6 +86,7 @@ SOURCES += main.cpp\
     ui/draglabel.cpp \
     ui/conversionpanel.cpp \
     core/secnlcsv.cpp \
+    core/nl2elemimporter.cpp \
     ui/backupmanager.cpp \
     ui/theme.cpp \
     ui/projectmedia.cpp \
@@ -137,6 +138,7 @@ HEADERS  += core/undohandler.h \
     ui/conversionpanel.h \
     lenassert.h \
     core/secnlcsv.h \
+    core/nl2elemimporter.h \
     ui/backupmanager.h \
     ui/theme.h \
     ui/projectmedia.h \

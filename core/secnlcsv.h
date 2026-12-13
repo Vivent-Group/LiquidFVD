@@ -19,6 +19,7 @@ public:
     virtual bool isLockable(func* _func);
     virtual bool isInFunction(int index, subfunc* func);
     void loadTrack(QString filename);
+    void setNodes(const QList<mnode>& nodes);   // geometry from another importer (e.g. .nl2elem)
 private:
     QList<mnode> csvNodes;
     void initDistances();
