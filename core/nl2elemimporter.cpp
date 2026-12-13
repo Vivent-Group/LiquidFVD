@@ -158,5 +158,21 @@ bool importNL2Element(const QString& fileName, QList<mnode>& nodes, QString* err
         node.vLat = glm::normalize(glm::cross(dir, up));
         nodes.append(node);
     }
+
+    // turn the track about the vertical so it starts towards -z (the anchor's direction in FVD);
+    // where the track sits in the world is the anchor's yaw / position, not the node data
+    glm::vec3 d0 = nodes[0].vDir;
+    if(std::fabs(d0.x) + std::fabs(d0.z) > 1e-6f) {
+        float yaw = std::atan2(d0.x, -d0.z);      // angle from -z towards +x
+        float c = std::cos(yaw), sn = std::sin(yaw);
+        auto rot = [c, sn](const glm::vec3& v) {   // rotation about the vertical that maps the start direction to -z
+            return glm::vec3(c*v.x + sn*v.z, v.y, -sn*v.x + c*v.z);
+        };
+        for(int i = 0; i < nodes.size(); ++i) {
+            nodes[i].vPos = rot(nodes[i].vPos);
+            nodes[i].vDir = rot(nodes[i].vDir);
+            nodes[i].vLat = rot(nodes[i].vLat);
+        }
+    }
     return true;
 }
