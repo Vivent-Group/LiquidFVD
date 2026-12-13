@@ -251,11 +251,21 @@ void exportUi::on_buttonBox_accepted()
         filter = QString("NL Element (*.nlelem)");
     }
     // start next to the project (".") is the root folder of a Mac app bundle - not writable)
-    QString startDir = gloParent->projectFileName().isEmpty()
-            ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-            : QFileInfo(gloParent->projectFileName()).absolutePath();
-    fileName = QFileDialog::getSaveFileName(gloParent, "Save File", startDir, filter, 0, 0);
-    if(fileName.isEmpty()) return;
+    QString project = gloParent->projectFileName();
+    QString ext = ui->exportTypeBox->currentIndex() == 0 ? QString(".nl2elem") : QString(".nlelem");
+    QString suggestion;
+    if(fileProject == project && !fileName.isEmpty()) {
+        suggestion = fileName;                                     // same project: last export file
+    } else if(!project.isEmpty()) {
+        QFileInfo pi(project);                                     // new project: <project>.nl2elem next to it
+        suggestion = pi.absolutePath() + "/" + pi.completeBaseName() + ext;
+    } else {
+        suggestion = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/LiquidFVD" + ext;
+    }
+    QString chosen = QFileDialog::getSaveFileName(gloParent, "Save File", suggestion, filter, 0, 0);
+    if(chosen.isEmpty()) return;
+    fileName = chosen;
+    fileProject = project;
 
     switch(ui->exportTypeBox->currentIndex()) {
     case 0:

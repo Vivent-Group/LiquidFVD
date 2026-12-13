@@ -971,7 +971,8 @@ void MainWindow::on_actionExport_Model_As_triggered()
 
 void MainWindow::on_actionExport_triggered()
 {
-    if(exportScreen->updateBoxes()) {
+    // quick export only into the file chosen for this very project - never into the previous project's file
+    if(exportScreen->updateBoxes() && exportScreen->hasTargetFor(currentFileName)) {
         exportScreen->doFastExport();
     } else {
         on_actionExportAs_triggered();

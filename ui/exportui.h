@@ -34,6 +34,8 @@ class exportUi : public QDialog
     Q_OBJECT
     
 public:
+    // Ctrl+E may reuse the export file only for the project it was chosen in
+    bool hasTargetFor(const QString& project) const { return !fileName.isEmpty() && fileProject == project; }
     explicit exportUi(QWidget *parent = 0);
     exportUi(QWidget *parent, projectWidget* _project);
     ~exportUi();
@@ -66,6 +68,7 @@ private:
     int curFromIndex;
     int curToIndex;
     QString fileName;
+    QString fileProject;   // the project the export file belongs to; Ctrl+E only reuses it for that project
 };
 
 #endif // EXPORTUI_H
