@@ -56,6 +56,11 @@ LiquidFVD has its own app identity, so it can be installed next to an old FVD++.
   2.27 s, 100.7 m"). *Start from Zero*: the train launches from standstill. The speed really
   changes at that rate, so graphs, the info bar and the POV ride show the true launch.
   Projects with launches need LiquidFVD (FVD++ 0.79 cannot read these sections).
+- **NoLimits 2 import** - Add > "Import NoLimits 2 Element (.nl2elem)". The element is rebuilt
+  from editable force sections (normal / lateral g and roll speed, a linear transition every
+  ~7 m, solved so the rebuilt track follows the original - typically within 1-2 m); the element
+  itself is added as "(original)" for comparison. Elements carry no lifts or launches: the anchor
+  speed is used as lift speed (those stretches become fixed-speed "Lift" sections).
 - **Value cursor** - the ⌖ Cursor button below the graph: hover the graph or the song strip and
   the info bar shows speed, pitch, roll, y / x / **z-Accel** (z = longitudinal, the push into the
   seat) at that point; an orange ball marks it in 3D. While riding, the bar shows the train's values.

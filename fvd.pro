@@ -87,6 +87,7 @@ SOURCES += main.cpp\
     ui/conversionpanel.cpp \
     core/secnlcsv.cpp \
     core/nl2elemimporter.cpp \
+    core/forcefit.cpp \
     ui/backupmanager.cpp \
     ui/theme.cpp \
     ui/projectmedia.cpp \
@@ -139,6 +140,7 @@ HEADERS  += core/undohandler.h \
     lenassert.h \
     core/secnlcsv.h \
     core/nl2elemimporter.h \
+    core/forcefit.h \
     ui/backupmanager.h \
     ui/theme.h \
     ui/projectmedia.h \

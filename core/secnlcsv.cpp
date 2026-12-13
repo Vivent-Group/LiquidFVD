@@ -33,6 +33,7 @@ int secnlcsv::updateSection(int node)
     int numNode = 0;
     const int maxNodes = 3600*(int)F_HZ;
 
+    lifted.clear();
     while(numNode < maxNodes) {
         mnode geo = getNodeAtDistance(s);
         if(numNode) {
@@ -45,6 +46,7 @@ int secnlcsv::updateSection(int node)
         currentNode->updateNorm();
         currentNode->fRoll = glm::degrees(atan2(currentNode->vLat.y, -currentNode->vNorm.y));
         currentNode->fRollSpeed = 0.0f;
+        bool isLifted = false;
         currentNode->fDistFromLast = 0.0f;
         currentNode->fHeartDistFromLast = 0.0f;
         if(numNode) {
@@ -68,10 +70,12 @@ int secnlcsv::updateSection(int node)
             if(v < vMin) {
                 v = vMin;
                 energy = 0.5f*v*v + pot;
+                isLifted = true;
             }
         }
         currentNode->fVel = v;
         currentNode->fEnergy = energy;
+        lifted.append(isLifted ? 1 : 0);
         length += currentNode->fDistFromLast;
         ++numNode;
 

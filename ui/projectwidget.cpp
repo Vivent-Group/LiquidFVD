@@ -25,6 +25,7 @@
 #include "undohandler.h"
 #include "nolimitsimporter.h"
 #include "nl2elemimporter.h"
+#include "forcefit.h"
 #include <QMessageBox>
 #include "mainwindow.h"
 #include "undoaction.h"
@@ -33,6 +34,7 @@
 #include "lenassert.h"
 #include "trackwidget.h"
 #include <QMenu>
+#include <QApplication>
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QKeyEvent>
@@ -235,14 +237,37 @@ void projectWidget::importNL2Element()
         QMessageBox::warning(gloParent, tr("Import"), err);
         return;
     }
+    QString base = QFileInfo(fileName).completeBaseName();
+
+    // 1) the element as it is (geometry, ridden with physics) - the reference
     newEmptyTrack();
-    trackHandler* newTrack = trackList.back();
-    newTrack->trackData->name = QFileInfo(fileName).completeBaseName();
-    newTrack->trackWidgetItem->addSection(nolimitscsv);
-    dynamic_cast<secnlcsv *>(newTrack->trackData->lSections[0])->setNodes(nodes);
-    newTrack->trackWidgetItem->setNames();
-    gloParent->displayStatusMessage(tr("Imported %1 (%2 m)").arg(QFileInfo(fileName).fileName())
-                                    .arg(newTrack->trackData->lSections[0]->length, 0, 'f', 1));
+    trackHandler* refTrack = trackList.back();
+    refTrack->trackData->name = base + tr(" (original)");
+    refTrack->trackWidgetItem->addSection(nolimitscsv);
+    secnlcsv* ref = dynamic_cast<secnlcsv *>(refTrack->trackData->lSections[0]);
+    ref->setNodes(nodes);
+    refTrack->trackWidgetItem->setNames();
+
+    // 2) the same ride rebuilt from force sections - this one can be edited like any FVD track
+    newEmptyTrack();
+    trackHandler* editTrack = trackList.back();
+    editTrack->trackData->name = base;
+    QString report;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    ::buildForceSections(editTrack, ref, &report);
+    QApplication::restoreOverrideCursor();
+    editTrack->trackWidgetItem->setNames();
+    editTrack->trackData->updateTrack(0, 0);
+
+    // the original stays as a thin reference to compare against
+    refTrack->trackData->drawTrack = true;
+    gloParent->displayStatusMessage(tr("Imported %1: %2").arg(QFileInfo(fileName).fileName(), report));
+    QMessageBox::information(gloParent, tr("Import"),
+        tr("%1 was imported twice:\n\n"
+           "\"%2\" - rebuilt from force sections, edit it like any other track.\n"
+           "\"%2 (original)\" - the element exactly as it is, for comparison (hide it with \"Show\").\n\n%3\n\n"
+           "The element has no lifts or launches: the anchor speed is used as lift speed.")
+           .arg(QFileInfo(fileName).fileName(), base, report));
 }
 
 void projectWidget::importPointList()

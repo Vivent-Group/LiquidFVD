@@ -4,6 +4,7 @@
 #include <QMap>
 #include "track.h"
 #include "section.h"
+#include <QVector>
 
 class secnlcsv : public section
 {
@@ -20,6 +21,7 @@ public:
     virtual bool isInFunction(int index, subfunc* func);
     void loadTrack(QString filename);
     void setNodes(const QList<mnode>& nodes);   // geometry from another importer (e.g. .nl2elem)
+    QVector<char> lifted;                       // per node: speed held at the anchor speed (lift)
 private:
     QList<mnode> csvNodes;
     void initDistances();
