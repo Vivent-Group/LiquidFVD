@@ -411,7 +411,7 @@ QString projectMedia::sidecarFor(const QString& projectFile)
 bool projectMedia::save(const QString& projectFile, QString* error)
 {
     QString side = sidecarFor(projectFile);
-    if(!hasMusic() && mBookmarks.isEmpty()) {
+    if(!hasMusic() && mBookmarks.isEmpty() && mPovForward == 0.) {
         // nothing to keep - don't leave an outdated sidecar behind
         if(QFile::exists(side)) QFile::remove(side);
         return true;
@@ -431,6 +431,9 @@ bool projectMedia::save(const QString& projectFile, QString* error)
     music["cue"] = -mMusicStart;          // readable: song position at which the ride starts
     music["preroll"] = mPreRoll;
     root["music"] = music;
+    QJsonObject pov;
+    pov["forward"] = mPovForward;
+    root["pov"] = pov;
 
     QJsonArray marks;
     for(int i = 0; i < mBookmarks.size(); ++i) {
@@ -461,6 +464,7 @@ void projectMedia::reset()
     clearMusic();
     mMusicStart = 0.;
     mPreRoll = true;
+    mPovForward = 0.;
     mCursor = 0.;
     mBookmarks.clear();
     emit musicChanged();
@@ -478,6 +482,7 @@ void projectMedia::load(const QString& projectFile)
     QJsonObject music = root["music"].toObject();
     mMusicStart = music["start"].toDouble(0.);
     mPreRoll = music["preroll"].toBool(true);
+    mPovForward = root["pov"].toObject()["forward"].toDouble(0.);
     QString rel = music["file"].toString();
     QString abs = music["absolute"].toString();
     if(!rel.isEmpty() || !abs.isEmpty()) {

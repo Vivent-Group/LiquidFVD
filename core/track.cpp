@@ -1009,6 +1009,7 @@ QString track::saveTrack(fstream& file, trackWidget* _widget)
     for(int i = 0; i < lSections.size(); ++i)
     {
         lSections.at(i)->saveSection(file);
+        lSections.at(i)->saveDrive(file);       // LiquidFVD: drive settings, if any
     }
 
     size = smoothList.size();
@@ -1065,6 +1066,16 @@ QString track::loadTrack(fstream& file, trackWidget* _widget)
     for(int i = 0; i < size; ++i)
     {
         temp = readString(&file, 3);
+        if(temp == "DRV")
+        {
+            // drive settings of the section before - not a section of its own
+            if(activeSection) {
+                activeSection->loadDrive(file);
+                activeSection->updateSection();
+            }
+            --i;
+            continue;
+        }
         if(temp == "STR")
         {
             _widget->addStraightSec();

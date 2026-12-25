@@ -182,8 +182,7 @@ int secgeometric::updateSection(int node)
             curNode->fEnergy -= (curNode->fVel*curNode->fVel*curNode->fVel/F_HZ * parent->fResistance);
             curNode->fVel = sqrt(2.f*(curNode->fEnergy-9.80665*(curNode->vPosHeart(parent->fHeart*0.9f).y+curNode->fTotalLength*parent->fFriction)));
         } else {
-            curNode->fVel = this->fVel;
-            curNode->fEnergy = 0.5*fVel*fVel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+            applyDrive(curNode);   // fixed speed = a drive / brake, the physics keeps running
         }
 
 
@@ -344,8 +343,7 @@ int secgeometric::updateDistanceSection(int node)
             curNode->fEnergy -= (curNode->fVel*curNode->fVel*curNode->fVel/F_HZ * parent->fResistance);
             curNode->fVel = sqrt(2.f*(curNode->fEnergy-9.80665*(curNode->vPosHeart(parent->fHeart*0.9f).y+curNode->fTotalLength*parent->fFriction)));
         } else {
-            curNode->fVel = this->fVel;
-            curNode->fEnergy = 0.5*fVel*fVel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+            applyDrive(curNode);   // fixed speed = a drive / brake, the physics keeps running
         }
 
 

@@ -126,6 +126,7 @@ private:
     QPointF lookAccum;          // mouse look: movement not applied to the camera yet (pixels)
 public:
     void addLookDelta(double dx, double dy);
+    mnode* cameraNode();
 private:
 
     glm::vec3 freeFlyPos;

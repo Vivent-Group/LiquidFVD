@@ -66,6 +66,7 @@ undoAction::undoAction(trackHandler* _track, eActionType _type)
     {
         info = new std::stringstream();
         inTrack->lSections.at(sectionNumber)->saveSection(*info);
+        inTrack->lSections.at(sectionNumber)->saveDrive(*info);
         info->seekp(0);
     }
 }
@@ -447,10 +448,22 @@ void undoAction::doUndo()
             inTrack->activeSection->loadSection(*info);
             inTrack->updateTrack(sectionNumber, 0);
         }
+        {
+            // drive settings saved after the section
+            std::streampos pos = info->tellg();
+            if(readString(info, 3) == "DRV") {
+                inTrack->activeSection->loadDrive(*info);
+                inTrack->updateTrack(sectionNumber, 0);
+            } else {
+                info->clear();
+                info->seekg(pos);
+            }
+        }
         delete info;
         hTrack->graphWidgetItem->redrawGraphs();
         info = new std::stringstream();
         inTrack->activeSection->saveSection(*info);
+        inTrack->activeSection->saveDrive(*info);
         info->seekp(0);
         break;
     case changeSegmentArgument:

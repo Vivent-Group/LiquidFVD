@@ -42,6 +42,7 @@ class trackWidget : public QWidget
     Q_OBJECT
     
 public:
+    void setAllDriveModes(int mode);   // 0 = drive, 1 = hard fixed speed (FVD++) for every section
     explicit trackWidget(QWidget *parent = NULL);
     explicit trackWidget(QWidget *parent, trackHandler* _track);
     int getSection(QTreeWidgetItem *item);
@@ -88,6 +89,8 @@ public slots:
     void addBrakeSec();
     void appendLaunchSec();
     void appendBrakeSec();
+    void addTiltSec();
+    void appendTiltSec();
     void addSpeedSection(int kind, bool append);   // kind 1 = launch, 2 = brake
     void refreshSectionLabels();
     void on_sectionListWidget_itemSelectionChanged();
@@ -167,6 +170,15 @@ private:
     QDoubleSpinBox* mLaunchLength;
     QCheckBox* mLaunchFromZero;
     QLabel* mLaunchInfo;
+    QDoubleSpinBox* mLaunchHold;
+    // drive settings of fixed-speed sections
+    void buildDriveFrame();
+    void setupDriveFrame();
+    void driveParamsChanged();
+    QFrame* mDriveFrame;
+    class QComboBox* mDriveMode;
+    QDoubleSpinBox* mDriveAccel;
+    QDoubleSpinBox* mDriveBrake;
     Ui::trackWidget *ui;
     bool phantomChanges;
 };
