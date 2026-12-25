@@ -127,6 +127,7 @@ private:
 public:
     void addLookDelta(double dx, double dy);
     mnode* cameraNode();
+    mnode mCamScratch;
 private:
 
     glm::vec3 freeFlyPos;

@@ -92,6 +92,9 @@ public:
     bool isBrake() const { return iLaunch == 2; }
     bool isTilt() const { return iLaunch == 3; }     // tilt track: held by a brake, released from standstill
     float fHoldTime;    // tilt: seconds the train is held before it is released
+    float fTiltAngle;   // tilt: how far the track tips over, deg (+ = nose down, - = nose up)
+    float fTiltTime;    // tilt: seconds the tipping takes
+    int iReleaseNode;   // tilt: local node where the brake lets go (computed)
     bool isSpeedSection() const { return iLaunch != 0; }
 
     // Fixed speed as a drive (LiquidFVD): below fVel the drive pushes with up to fDriveAccel (m/s^2),

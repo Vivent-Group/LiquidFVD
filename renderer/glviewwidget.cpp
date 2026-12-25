@@ -998,12 +998,27 @@ bool glViewWidget::eventFilter(QObject* obj, QEvent* event)
 // between the cursor and a fixed point - on macOS moving the cursor back is not reliable, which made
 // the view spin on its own. The cursor is only put back to the middle when it gets near the edge.
 // the node the POV camera sits on: the computed point (train's middle) plus the seat offset ahead
+// the node the POV camera sits on: the computed point (train's middle) plus the seat offset ahead
 mnode* glViewWidget::cameraNode()
 {
 	if(!povNode) return povNode;
 	double off = projectMedia::instance()->povForward();
 	if(std::fabs(off) < 1e-3) return povNode;
 	track* t = gloParent->curTrack();
+	// on a tilt track before the release the train is a rigid body on a straight piece that
+	// tips around its middle: the seat is simply further along the current attitude
+	{
+		int index = povPos < 0 ? 0 : povPos;
+		int i = 0;
+		while(t->lSections.size() > i && index > t->lSections.at(i)->lNodes.size()-1) {
+			index -= t->lSections.at(i++)->lNodes.size()-1;
+		}
+		if(i < t->lSections.size() && t->lSections.at(i)->isTilt() && index < t->lSections.at(i)->iReleaseNode) {
+			mCamScratch = *povNode;
+			mCamScratch.vPos += povNode->vDir*(float)off;
+			return &mCamScratch;
+		}
+	}
 	int idx = t->getIndexFromDist(povNode->fTotalLength + (float)off);
 	mnode* n = t->getPoint(idx);
 	return n ? n : povNode;

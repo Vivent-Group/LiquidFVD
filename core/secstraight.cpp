@@ -78,6 +78,8 @@ int secstraight::updateTilt()
     float L = getMaxArgument();
     if(!(L > 0.02f)) L = 0.02f;
     fHoldTime = qMax(0.f, fHoldTime);
+    fTiltTime = qMax(0.f, fTiltTime);
+    fTiltAngle = qBound(-180.f, fTiltAngle, 180.f);
     fHLength = L;
 
     float diff = lNodes[0].fRollSpeed;
@@ -114,10 +116,31 @@ int secstraight::updateTilt()
     lNodes[0].fEnergy = F_G*(lNodes[0].vPosHeart(parent->fHeart*0.9f).y + lNodes[0].fTotalLength*parent->fFriction);
     const int geoSteps = 10;
     for(int k = 1; k <= geoSteps; ++k) advance(0.5f*L/geoSteps, 0.f, 0.f);
-    // 2) held by the brake
+    // 2) the track tips over around the train's middle - the train stands, only its attitude turns
+    int tipNodes = (int)(fTiltTime*F_HZ + 0.5f);
+    if(std::fabs(fTiltAngle) > 1e-3f) {
+        if(tipNodes < 1) tipNodes = 1;
+        float done = 0.f;
+        for(int k = 1; k <= tipNodes; ++k) {
+            // smooth start and stop of the tipping drive
+            float u = (float)k/tipNodes;
+            float target = fTiltAngle*(0.5f - 0.5f*std::cos(u*F_PI));
+            float d = TO_RAD(target - done);
+            done = target;
+            advance(0.f, 0.f, 0.f);
+            mnode* n = &lNodes.last();
+            // pitch about the lateral axis: nose towards vNorm (down) for positive angles
+            n->vDir = glm::normalize(n->vDir*std::cos(d) + n->vNorm*std::sin(d));
+            n->updateNorm();
+            n->forceNormal = -n->vNorm.y;
+            n->forceLateral = -n->vLat.y;
+        }
+    }
+    // 3) held by the brake
     int hold = (int)(fHoldTime*F_HZ + 0.5f);
     for(int k = 0; k < hold; ++k) advance(0.f, 0.f, 0.f);
-    // 3) released: rolls from standstill
+    iReleaseNode = lNodes.size()-1;
+    // 4) released: rolls from standstill
     const float dt = 1.f/F_HZ;
     float s = 0.f, rest = 0.5f*L;
     float v = 0.f;
@@ -238,12 +261,14 @@ int secstraight::updateLaunch()
 
 template<class S> static void saveLaunchT(section* s, S* file)
 {
-    int version = 2;
+    int version = 3;
     writeBytes(file, (const char*)&version, sizeof(int));
     writeBytes(file, (const char*)&s->iLaunch, sizeof(int));
     writeBytes(file, (const char*)&s->fAccel, sizeof(float));
     writeBytes(file, (const char*)&s->bFromZero, sizeof(bool));
     writeBytes(file, (const char*)&s->fHoldTime, sizeof(float));
+    writeBytes(file, (const char*)&s->fTiltAngle, sizeof(float));
+    writeBytes(file, (const char*)&s->fTiltTime, sizeof(float));
 }
 
 template<class S> static void loadLaunchT(section* s, S* file)
@@ -253,6 +278,14 @@ template<class S> static void loadLaunchT(section* s, S* file)
     s->fAccel = readFloat(file);
     s->bFromZero = readBool(file);
     if(version >= 2) s->fHoldTime = readFloat(file);
+    if(version >= 3) {
+        s->fTiltAngle = readFloat(file);
+        s->fTiltTime = readFloat(file);
+    } else {
+        s->fTiltAngle = 0.f;      // early tilt tracks did not tip over
+    }
+    if(!(s->fTiltAngle >= -180.f && s->fTiltAngle <= 180.f)) s->fTiltAngle = 0.f;
+    if(!(s->fTiltTime >= 0.f && s->fTiltTime < 600.f)) s->fTiltTime = 3.f;
     if(s->iLaunch < 0 || s->iLaunch > 3) s->iLaunch = 0;
     if(!(s->fHoldTime >= 0.f && s->fHoldTime < 3600.f)) s->fHoldTime = 0.f;
     if(!(s->fAccel > 0.01f && s->fAccel < 1000.f)) s->fAccel = 1.2f*F_G;
