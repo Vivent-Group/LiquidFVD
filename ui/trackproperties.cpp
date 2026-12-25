@@ -31,7 +31,13 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QDoubleSpinBox>
-#include <QSpinBox>
+#include <QComboBox>
+#include <QPushButton>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QSettings>
+#include <QVariantMap>
 
 
 extern MainWindow* gloParent;
@@ -45,44 +51,100 @@ TrackProperties::TrackProperties(QWidget *parent) :
     colorPicker = new QColorDialog(this);
     colorPicker->setOption(QColorDialog::ShowAlphaChannel, false);
 
-    // LiquidFVD: train length, like the cars setting in NoLimits
-    mCarsBox = new QSpinBox(this);
-    mCarsBox->setRange(0, 100);
-    mCarsBox->setSpecialValueText(tr("off (point at the train's middle)"));
-    mCarsBox->setToolTip(tr("Number of cars per train. The speed is then computed from the mean height\n"
-                            "of all cars, like a real train: it speeds up earlier over a crest and\n"
-                            "later out of a valley. 0 = one point at the train's middle (FVD++)."));
-    mCarSpacingBox = new QDoubleSpinBox(this);
-    mCarSpacingBox->setRange(0.2, 20.);
-    mCarSpacingBox->setDecimals(3);
-    mCarSpacingBox->setSingleStep(0.1);
-    mCarSpacingBox->setSuffix(" m");
-    mCarSpacingBox->setToolTip(tr("Distance from one car's centre to the next.\n"
-                                  "The NoLimits measuring script (LiquidFVD repo, tools/) prints it."));
-    mTrainInfo = new QLabel(this);
+    // LiquidFVD: train length with presets
+    mTrainPreset = new QComboBox(this);
+    mTrainPreset->setToolTip(tr("Train presets. \"Universal train\": enter any length.\n"
+                                "Your own presets are kept for all projects."));
+    mTrainLengthBox = new QDoubleSpinBox(this);
+    mTrainLengthBox->setRange(0., 200.);
+    mTrainLengthBox->setDecimals(2);
+    mTrainLengthBox->setSingleStep(0.5);
+    mTrainLengthBox->setSuffix(" m");
+    mTrainLengthBox->setSpecialValueText(tr("off (point at the train's middle)"));
+    mTrainLengthBox->setToolTip(tr("Length of the train from buffer to buffer. The speed is then computed from the\n"
+                                   "mean height of the whole train, like a real train. 0 = one point at the\n"
+                                   "train's middle (FVD++). The NoLimits script in tools/nolimits prints the length."));
+    mSavePresetButton = new QPushButton(tr("Save as Preset..."), this);
+    mDeletePresetButton = new QPushButton(tr("Delete Preset"), this);
     QGridLayout* grid = NULL;
     for(QGridLayout* g : findChildren<QGridLayout*>()) {
         if(g->indexOf(ui->resistanceBox) >= 0) { grid = g; break; }
     }
     if(grid) {
         int r = grid->rowCount();
-        grid->addWidget(new QLabel(tr("Cars per train"), this), r, 0);
-        grid->addWidget(mCarsBox, r, 1, 1, 2);
-        grid->addWidget(new QLabel(tr("Car spacing"), this), r+1, 0);
-        grid->addWidget(mCarSpacingBox, r+1, 1, 1, 2);
-        grid->addWidget(mTrainInfo, r+2, 1, 1, 2);
+        grid->addWidget(new QLabel(tr("Train"), this), r, 0);
+        grid->addWidget(mTrainPreset, r, 1, 1, 2);
+        grid->addWidget(new QLabel(tr("Train length"), this), r+1, 0);
+        grid->addWidget(mTrainLengthBox, r+1, 1, 1, 2);
+        QHBoxLayout* buttons = new QHBoxLayout();
+        buttons->addWidget(mSavePresetButton);
+        buttons->addWidget(mDeletePresetButton);
+        grid->addLayout(buttons, r+2, 1, 1, 2);
     }
-    connect(mCarsBox, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int){ updateTrainInfo(); });
-    connect(mCarSpacingBox, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double){ updateTrainInfo(); });
+    loadTrainPresets();
+    connect(mTrainPreset, QOverload<int>::of(&QComboBox::activated), this, [this](int i){ trainPresetChosen(i); });
+    connect(mTrainLengthBox, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double v){
+        // typing a length that does not match the chosen preset: back to the universal train
+        int i = mTrainPreset->currentIndex();
+        if(i > 0 && std::fabs(mTrainPreset->itemData(i).toDouble() - v) > 1e-3) mTrainPreset->setCurrentIndex(0);
+        mDeletePresetButton->setEnabled(mTrainPreset->currentIndex() > 0);
+    });
+    connect(mSavePresetButton, &QPushButton::clicked, this, [this](){ saveTrainPreset(); });
+    connect(mDeletePresetButton, &QPushButton::clicked, this, [this](){ deleteTrainPreset(); });
 }
 
-void TrackProperties::updateTrainInfo()
+// presets live in the app settings: name -> train length in m
+void TrackProperties::loadTrainPresets(const QString& select)
 {
-    mCarSpacingBox->setEnabled(mCarsBox->value() > 1);
-    if(mCarsBox->value() > 1)
-        mTrainInfo->setText(tr("Train: %1 m from first to last car centre").arg((mCarsBox->value()-1)*mCarSpacingBox->value(), 0, 'f', 2));
-    else
-        mTrainInfo->setText(tr("Computed at the train's middle only"));
+    mTrainPreset->blockSignals(true);
+    mTrainPreset->clear();
+    mTrainPreset->addItem(tr("Universal train"), QVariant(-1.0));
+    QSettings s("FVD++", "FVD");
+    QVariantMap presets = s.value("trainPresets").toMap();
+    for(auto it = presets.constBegin(); it != presets.constEnd(); ++it) {
+        mTrainPreset->addItem(QString("%1  (%2 m)").arg(it.key()).arg(it.value().toDouble(), 0, 'f', 2), it.value());
+        mTrainPreset->setItemData(mTrainPreset->count()-1, it.key(), Qt::UserRole+1);
+    }
+    int sel = 0;
+    for(int i = 1; i < mTrainPreset->count(); ++i) {
+        if(!select.isEmpty() ? mTrainPreset->itemData(i, Qt::UserRole+1).toString() == select
+                             : std::fabs(mTrainPreset->itemData(i).toDouble() - mTrainLengthBox->value()) < 1e-3) { sel = i; break; }
+    }
+    mTrainPreset->setCurrentIndex(sel);
+    mTrainPreset->blockSignals(false);
+    mDeletePresetButton->setEnabled(sel > 0);
+}
+
+void TrackProperties::trainPresetChosen(int index)
+{
+    if(index > 0) mTrainLengthBox->setValue(mTrainPreset->itemData(index).toDouble());
+    mDeletePresetButton->setEnabled(index > 0);
+}
+
+void TrackProperties::saveTrainPreset()
+{
+    bool ok = false;
+    QString name = QInputDialog::getText(this, tr("Save Train Preset"),
+                       tr("Name for a %1 m train (e.g. \"Eurofighter 2 cars\"):").arg(mTrainLengthBox->value(), 0, 'f', 2),
+                       QLineEdit::Normal, QString(), &ok).trimmed();
+    if(!ok || name.isEmpty()) return;
+    QSettings s("FVD++", "FVD");
+    QVariantMap presets = s.value("trainPresets").toMap();
+    presets[name] = mTrainLengthBox->value();
+    s.setValue("trainPresets", presets);
+    loadTrainPresets(name);
+}
+
+void TrackProperties::deleteTrainPreset()
+{
+    int i = mTrainPreset->currentIndex();
+    if(i <= 0) return;
+    QString name = mTrainPreset->itemData(i, Qt::UserRole+1).toString();
+    QSettings s("FVD++", "FVD");
+    QVariantMap presets = s.value("trainPresets").toMap();
+    presets.remove(name);
+    s.setValue("trainPresets", presets);
+    loadTrainPresets();
 }
 
 TrackProperties::~TrackProperties()
@@ -174,10 +236,9 @@ void TrackProperties::on_buttonBox_accepted()
 
     {
         track* t = curTrack->trackData;
-        int cars = mCarsBox->value() > 1 ? mCarsBox->value() : 0;
-        if(t->iCars != cars || std::fabs(t->fCarSpacing - (float)mCarSpacingBox->value()) > 1e-5f) {
-            t->iCars = cars;
-            t->fCarSpacing = mCarSpacingBox->value();
+        float len = mTrainLengthBox->value() > 0.5 ? (float)mTrainLengthBox->value() : 0.f;
+        if(std::fabs(t->fTrainLength - len) > 1e-4f) {
+            t->fTrainLength = len;
             t->updateTrack(0, 0);
             t->hasChanged = true;
         }
@@ -262,9 +323,10 @@ void TrackProperties::on_buttonBox_rejected()
 
 void TrackProperties::openForTrack(trackHandler* _curTrack)
 {
-    mCarsBox->setValue(_curTrack->trackData->iCars);
-    mCarSpacingBox->setValue(_curTrack->trackData->fCarSpacing);
-    updateTrainInfo();
+    mTrainLengthBox->blockSignals(true);
+    mTrainLengthBox->setValue(_curTrack->trackData->fTrainLength);
+    mTrainLengthBox->blockSignals(false);
+    loadTrainPresets();
     if(_curTrack != curTrack) {
         curTrack = _curTrack;
 

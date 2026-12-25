@@ -52,8 +52,7 @@ track::track(trackHandler* _parent, glm::vec3 startPos, float startYaw, float he
     this->fHeart = heartLine;
     fFriction = 0.03f;
     fResistance = 2e-5;
-    iCars = 0;
-    fCarSpacing = 2.f;
+    fTrainLength = 0.f;
     hasChanged = true;
     drawTrack = true;
     drawHeartline = 0;
@@ -246,10 +245,10 @@ void track::updateTrack(int index, int iNode)
         lSections.at(i)->updateSection(0);
     }
 
-    // train with cars: the height correction depends on the track ahead of the train's middle,
+    // train with a length: the height correction depends on the track ahead of the train's middle,
     // which force sections only build while computing. Recompute from the first place where the
     // correction changed, until it settles (1 cm).
-    if(iCars > 1) {
+    if(fTrainLength > 0.5f) {
         for(int pass = 0; pass < 4; ++pass) {
             QVector<float> prof;
             rebuildTrainProfile(&prof);
@@ -1436,7 +1435,7 @@ static const float TRAIN_STEP = 0.1f;
 float track::potHeight(mnode* n)
 {
     float y = n->vPosHeart(fHeart*0.9f).y;
-    if(iCars < 2 || trainProfile.size() < 2) return y;
+    if(fTrainLength <= 0.5f || trainProfile.size() < 2) return y;
     float f = n->fTotalLength/TRAIN_STEP;
     if(!(f > 0.f)) return y + trainProfile[0];
     int k = (int)f;
@@ -1447,7 +1446,7 @@ float track::potHeight(mnode* n)
 
 float track::potSlope(float s)
 {
-    if(iCars < 2 || trainProfile.size() < 2) return 0.f;
+    if(fTrainLength <= 0.5f || trainProfile.size() < 2) return 0.f;
     int k = (int)(s/TRAIN_STEP);
     if(k < 0) k = 0;
     if(k > trainProfile.size()-2) k = trainProfile.size()-2;
@@ -1458,7 +1457,7 @@ void track::rebuildTrainProfile(QVector<float>* out)
 {
     out->clear();
     int n = getNumPoints();
-    if(iCars < 2 || n < 1) return;
+    if(fTrainLength <= 0.5f || n < 1) return;
     // height of the heart line over the track distance, extended straight before the start
     // and after the end
     QVector<float> S, Y;
@@ -1482,13 +1481,14 @@ void track::rebuildTrainProfile(QVector<float>* out)
         return Y[lo]*(1.f-t) + Y[hi]*t;
     };
     int steps = (int)(S.last()/TRAIN_STEP) + 2;
+    int samples = qMax(9, (int)std::ceil(fTrainLength/0.5f));   // mass spread evenly over the train
     out->resize(steps);
     float base = 0.f;
     for(int k = 0; k < steps; ++k) {
         float s = k*TRAIN_STEP;
         float sum = 0.f;
-        for(int c = 0; c < iCars; ++c) sum += height(s + (c - 0.5f*(iCars-1))*fCarSpacing);
-        float d = sum/iCars - height(s);
+        for(int c = 0; c < samples; ++c) sum += height(s + ((c + 0.5f)/samples - 0.5f)*fTrainLength);
+        float d = sum/samples - height(s);
         if(k == 0) base = d;
         (*out)[k] = d - base;
     }
@@ -1496,20 +1496,22 @@ void track::rebuildTrainProfile(QVector<float>* out)
 
 void track::saveTrain(std::fstream& file)
 {
-    if(iCars < 2 || lSections.isEmpty()) return;   // point train: nothing, files stay FVD++ compatible
+    if(fTrainLength <= 0.5f || lSections.isEmpty()) return;   // point train: nothing, files stay FVD++ compatible
     file << "TRN";
-    int version = 1;
+    int version = 2;
     writeBytes(&file, (const char*)&version, sizeof(int));
-    writeBytes(&file, (const char*)&iCars, sizeof(int));
-    writeBytes(&file, (const char*)&fCarSpacing, sizeof(float));
+    writeBytes(&file, (const char*)&fTrainLength, sizeof(float));
 }
 
 void track::loadTrain(std::fstream& file)
 {
     int version = readInt(&file);
-    Q_UNUSED(version)
-    iCars = readInt(&file);
-    fCarSpacing = readFloat(&file);
-    if(iCars < 0 || iCars > 100) iCars = 0;
-    if(!(fCarSpacing > 0.1f && fCarSpacing < 50.f)) fCarSpacing = 2.f;
+    if(version < 2) {                   // first test version: cars and car spacing
+        int cars = readInt(&file);
+        float spacing = readFloat(&file);
+        fTrainLength = cars > 1 ? cars*spacing : 0.f;
+    } else {
+        fTrainLength = readFloat(&file);
+    }
+    if(!(fTrainLength >= 0.f && fTrainLength < 500.f)) fTrainLength = 0.f;
 }

@@ -28,9 +28,9 @@ class trackHandler;
 namespace Ui {
 class TrackProperties;
 }
-class QSpinBox;
+class QComboBox;
 class QDoubleSpinBox;
-class QLabel;
+class QPushButton;
 
 class TrackProperties : public QDialog
 {
@@ -43,10 +43,14 @@ public:
     void openForTrack(trackHandler* _curTrack);
 
     trackHandler* curTrack;
-    QSpinBox* mCarsBox;
-    QDoubleSpinBox* mCarSpacingBox;
-    QLabel* mTrainInfo;
-    void updateTrainInfo();
+    QComboBox* mTrainPreset;
+    QDoubleSpinBox* mTrainLengthBox;
+    QPushButton* mSavePresetButton;
+    QPushButton* mDeletePresetButton;
+    void loadTrainPresets(const QString& select = QString());
+    void trainPresetChosen(int index);
+    void saveTrainPreset();
+    void deleteTrainPreset();
     
 public slots:
     void on_frictionBox_valueChanged(double arg1);
