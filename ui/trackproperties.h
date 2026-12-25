@@ -28,6 +28,9 @@ class trackHandler;
 namespace Ui {
 class TrackProperties;
 }
+class QSpinBox;
+class QDoubleSpinBox;
+class QLabel;
 
 class TrackProperties : public QDialog
 {
@@ -40,6 +43,10 @@ public:
     void openForTrack(trackHandler* _curTrack);
 
     trackHandler* curTrack;
+    QSpinBox* mCarsBox;
+    QDoubleSpinBox* mCarSpacingBox;
+    QLabel* mTrainInfo;
+    void updateTrainInfo();
     
 public slots:
     void on_frictionBox_valueChanged(double arg1);

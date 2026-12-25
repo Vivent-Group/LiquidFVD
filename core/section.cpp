@@ -372,7 +372,7 @@ bool section::setLocked(eFunctype func, int _id, bool _locked)
 void section::applyDrive(mnode* curNode)
 {
     // curNode still carries the previous node's speed and energy
-    float pot = F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+    float pot = F_G*(parent->potHeight(curNode) + curNode->fTotalLength*parent->fFriction);
     if(iDriveMode == 1) {
         curNode->fVel = fVel;
         curNode->fEnergy = 0.5f*fVel*fVel + pot;

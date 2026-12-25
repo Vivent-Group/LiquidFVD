@@ -19,6 +19,7 @@
 #    along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <QVector>
 #include "mnode.h"
 #include "secstraight.h"
 #include "seccurved.h"
@@ -96,6 +97,17 @@ public:
     float fHeart;
     float fFriction;
     float fResistance;
+    // LiquidFVD: the train. 0 cars = a single point at the train's middle (FVD++).
+    // With cars the potential energy uses the mean height of all car centres, spaced
+    // fCarSpacing apart and centred on the computed point - like a real, rigid train.
+    int iCars;
+    float fCarSpacing;
+    QVector<float> trainProfile;      // height correction (mean of cars - middle), every TRAIN_STEP m
+    float potHeight(mnode* n);        // height used for the potential energy at this node
+    float potSlope(float s);          // d(train correction)/ds at track distance s
+    void rebuildTrainProfile(QVector<float>* out);
+    void saveTrain(std::fstream& file);
+    void loadTrain(std::fstream& file);
     QList<section*> lSections;
 
     optionsMenu* mOptions;

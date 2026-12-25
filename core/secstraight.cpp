@@ -107,13 +107,13 @@ int secstraight::updateTilt()
         curNode->fPitchFromLast = 0.0;
         curNode->fTrackAngleFromLast = 0.0;
         curNode->fVel = vel;
-        curNode->fEnergy = 0.5f*vel*vel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+        curNode->fEnergy = 0.5f*vel*vel + F_G*(parent->potHeight(curNode) + curNode->fTotalLength*parent->fFriction);
         Q_UNUSED(sTotal)
     };
 
     // 1) behind the train's middle: geometry only
     lNodes[0].fVel = 0.f;
-    lNodes[0].fEnergy = F_G*(lNodes[0].vPosHeart(parent->fHeart*0.9f).y + lNodes[0].fTotalLength*parent->fFriction);
+    lNodes[0].fEnergy = F_G*(parent->potHeight(&lNodes[0]) + lNodes[0].fTotalLength*parent->fFriction);
     const int geoSteps = 10;
     for(int k = 1; k <= geoSteps; ++k) advance(0.5f*L/geoSteps, 0.f, 0.f);
     // 2) the track tips over around the train's middle - the train stands, only its attitude turns
@@ -148,7 +148,7 @@ int secstraight::updateTilt()
     int guard = 0;
     while(s < rest - 1e-5f && guard++ < maxNodes) {
         const mnode& last = lNodes.last();
-        float along = -F_G*last.vDir.y - F_G*parent->fFriction - v*v*parent->fResistance;
+        float along = -F_G*(last.vDir.y + parent->potSlope(last.fTotalLength)) - F_G*parent->fFriction - v*v*parent->fResistance;
         if(v <= 0.f && along <= 0.f) {
             qWarning("tilt track: the train does not roll at this angle");
             break;
@@ -175,7 +175,7 @@ int secstraight::updateLaunch()
 
     if(isLaunch() && bFromZero) {
         lNodes[0].fVel = 0.f;
-        lNodes[0].fEnergy = F_G*(lNodes[0].vPosHeart(parent->fHeart*0.9f).y + lNodes[0].fTotalLength*parent->fFriction);
+        lNodes[0].fEnergy = F_G*(parent->potHeight(&lNodes[0]) + lNodes[0].fTotalLength*parent->fFriction);
     }
 
     // the section has its own length: the speed changes at fAccel until the target is reached,
@@ -247,7 +247,7 @@ int secstraight::updateLaunch()
 
         curNode->fVel = v;
         // energy as if the train had this speed here, so following physics sections continue from it
-        curNode->fEnergy = 0.5f*v*v + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+        curNode->fEnergy = 0.5f*v*v + F_G*(parent->potHeight(curNode) + curNode->fTotalLength*parent->fFriction);
         ++numNodes;
     }
 
@@ -364,7 +364,7 @@ int secstraight::updateSection(int)
 
         if(bSpeed) {
             curNode->fEnergy -= (curNode->fVel*curNode->fVel*curNode->fVel/F_HZ * parent->fResistance);
-            curNode->fVel = sqrt(2.f*(curNode->fEnergy-F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y+curNode->fTotalLength*parent->fFriction)));
+            curNode->fVel = sqrt(2.f*(curNode->fEnergy-F_G*(parent->potHeight(curNode)+curNode->fTotalLength*parent->fFriction)));
         } else {
             applyDrive(curNode);   // fixed speed = a drive / brake, the physics keeps running
         }

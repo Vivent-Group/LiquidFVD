@@ -27,6 +27,11 @@
 #include "trackproperties.h"
 #include "ui_trackproperties.h"
 #include <QColorDialog>
+#include <cmath>
+#include <QGridLayout>
+#include <QLabel>
+#include <QDoubleSpinBox>
+#include <QSpinBox>
 
 
 extern MainWindow* gloParent;
@@ -39,6 +44,45 @@ TrackProperties::TrackProperties(QWidget *parent) :
     curTrack = NULL;
     colorPicker = new QColorDialog(this);
     colorPicker->setOption(QColorDialog::ShowAlphaChannel, false);
+
+    // LiquidFVD: train length, like the cars setting in NoLimits
+    mCarsBox = new QSpinBox(this);
+    mCarsBox->setRange(0, 100);
+    mCarsBox->setSpecialValueText(tr("off (point at the train's middle)"));
+    mCarsBox->setToolTip(tr("Number of cars per train. The speed is then computed from the mean height\n"
+                            "of all cars, like a real train: it speeds up earlier over a crest and\n"
+                            "later out of a valley. 0 = one point at the train's middle (FVD++)."));
+    mCarSpacingBox = new QDoubleSpinBox(this);
+    mCarSpacingBox->setRange(0.2, 20.);
+    mCarSpacingBox->setDecimals(3);
+    mCarSpacingBox->setSingleStep(0.1);
+    mCarSpacingBox->setSuffix(" m");
+    mCarSpacingBox->setToolTip(tr("Distance from one car's centre to the next.\n"
+                                  "The NoLimits measuring script (LiquidFVD repo, tools/) prints it."));
+    mTrainInfo = new QLabel(this);
+    QGridLayout* grid = NULL;
+    for(QGridLayout* g : findChildren<QGridLayout*>()) {
+        if(g->indexOf(ui->resistanceBox) >= 0) { grid = g; break; }
+    }
+    if(grid) {
+        int r = grid->rowCount();
+        grid->addWidget(new QLabel(tr("Cars per train"), this), r, 0);
+        grid->addWidget(mCarsBox, r, 1, 1, 2);
+        grid->addWidget(new QLabel(tr("Car spacing"), this), r+1, 0);
+        grid->addWidget(mCarSpacingBox, r+1, 1, 1, 2);
+        grid->addWidget(mTrainInfo, r+2, 1, 1, 2);
+    }
+    connect(mCarsBox, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int){ updateTrainInfo(); });
+    connect(mCarSpacingBox, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double){ updateTrainInfo(); });
+}
+
+void TrackProperties::updateTrainInfo()
+{
+    mCarSpacingBox->setEnabled(mCarsBox->value() > 1);
+    if(mCarsBox->value() > 1)
+        mTrainInfo->setText(tr("Train: %1 m from first to last car centre").arg((mCarsBox->value()-1)*mCarSpacingBox->value(), 0, 'f', 2));
+    else
+        mTrainInfo->setText(tr("Computed at the train's middle only"));
 }
 
 TrackProperties::~TrackProperties()
@@ -128,6 +172,17 @@ void TrackProperties::on_buttonBox_accepted()
         }
     }
 
+    {
+        track* t = curTrack->trackData;
+        int cars = mCarsBox->value() > 1 ? mCarsBox->value() : 0;
+        if(t->iCars != cars || std::fabs(t->fCarSpacing - (float)mCarSpacingBox->value()) > 1e-5f) {
+            t->iCars = cars;
+            t->fCarSpacing = mCarSpacingBox->value();
+            t->updateTrack(0, 0);
+            t->hasChanged = true;
+        }
+    }
+
     if(curTrack->trackData->fResistance != ui->resistanceBox->value()*1e-5) {
         curTrack->trackData->fResistance = ui->resistanceBox->value()*1e-5;
         curTrack->trackData->updateTrack(0, 0);
@@ -207,6 +262,9 @@ void TrackProperties::on_buttonBox_rejected()
 
 void TrackProperties::openForTrack(trackHandler* _curTrack)
 {
+    mCarsBox->setValue(_curTrack->trackData->iCars);
+    mCarSpacingBox->setValue(_curTrack->trackData->fCarSpacing);
+    updateTrainInfo();
     if(_curTrack != curTrack) {
         curTrack = _curTrack;
 
