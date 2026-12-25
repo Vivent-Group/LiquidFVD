@@ -45,6 +45,9 @@ section::section(track* getParent, enum secType _type, mnode* first)
     fAccel = 1.2f*F_G;
     bFromZero = false;
     fHoldTime = 0.f;
+    fTiltAngle = 90.f;
+    fTiltTime = 3.f;
+    iReleaseNode = 0;
     iDriveMode = 0;
     fDriveAccel = 2.f*F_G;
     fDriveBrake = 0.f;
