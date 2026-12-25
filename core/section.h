@@ -90,7 +90,22 @@ public:
     bool bFromZero;     // launch: the train starts at standstill (e.g. out of the station)
     bool isLaunch() const { return iLaunch == 1; }
     bool isBrake() const { return iLaunch == 2; }
+    bool isTilt() const { return iLaunch == 3; }     // tilt track: held by a brake, released from standstill
+    float fHoldTime;    // tilt: seconds the train is held before it is released
     bool isSpeedSection() const { return iLaunch != 0; }
+
+    // Fixed speed as a drive (LiquidFVD): below fVel the drive pushes with up to fDriveAccel (m/s^2),
+    // above it a brake slows the train with up to fDriveBrake; gravity and friction always act.
+    // iDriveMode 1 = speed hard-set to fVel like FVD++ (for comparing old projects).
+    int iDriveMode;
+    float fDriveAccel;
+    float fDriveBrake;
+    void applyDrive(mnode* curNode);
+    bool driveIsDefault() const;
+    void saveDrive(std::fstream& file);       // "DRV" record after every section
+    void saveDrive(std::stringstream& file);
+    void loadDrive(std::fstream& file);       // after the "DRV" tag
+    void loadDrive(std::stringstream& file);
 
     // Curved Section Parameters
     float fAngle;

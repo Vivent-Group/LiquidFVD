@@ -74,6 +74,9 @@ public:
     void    setCue(double songTime) { setMusicStart(-songTime); }
     // pre-roll: Play from the start of the ride plays the song from its beginning, the train waits for the cue
     bool    preRoll() const { return mPreRoll; }
+    // POV camera: metres ahead of the computed point (the train's middle), e.g. the front row
+    double  povForward() const { return mPovForward; }
+    void    setPovForward(double m) { mPovForward = m; }
     void    setPreRoll(bool on);
     // song position right now (while playing) or at the given ride time
     double  songPositionAt(double trackTime) const { return trackTime - mMusicStart; }
@@ -131,6 +134,7 @@ private:
     double  mDuration;
     double  mMusicStart;
     bool    mPreRoll;
+    double  mPovForward;
     QVector<float> mPeaks;
     double  mCursor;
 

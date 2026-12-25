@@ -17,6 +17,7 @@
 */
 
 #include "mainwindow.h"
+#include <QInputDialog>
 #include "ui_mainwindow.h"
 
 #include <QVector>
@@ -192,6 +193,18 @@ MainWindow::MainWindow(QWidget *parent) :
     a->setShortcut(QKeySequence(tr("Ctrl+K")));
     a->setShortcutContext(Qt::ApplicationShortcut);
     connect(a, &QAction::triggered, this, &MainWindow::setCueNow);
+    a = timelineMenu->addAction(tr("POV Seat Position..."));
+    connect(a, &QAction::triggered, this, [this]() {
+        bool ok = false;
+        double v = QInputDialog::getDouble(this, tr("POV Seat Position"),
+            tr("Camera ahead of the train's middle (the computed point), in metres.\n"
+               "E.g. half the train length for the front row; 0 = middle."),
+            projectMedia::instance()->povForward(), -50., 50., 2, &ok);
+        if(!ok) return;
+        projectMedia::instance()->setPovForward(v);
+        if(curTrack()) curTrack()->hasChanged = true;
+        glView->update();
+    });
     a = timelineMenu->addAction(tr("Add Bookmark at Play Head"));
     a->setShortcut(QKeySequence(tr("Ctrl+M")));
     a->setShortcutContext(Qt::ApplicationShortcut);
@@ -203,6 +216,22 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(a, &QAction::triggered, projectMedia::instance(), &projectMedia::clearMusic);
 
     connect(projectMedia::instance(), SIGNAL(playbackStateChanged(bool)), this, SLOT(onPlaybackStateChanged(bool)));
+
+    // fixed speed physics, for the whole track - to compare old FVD++ projects
+    QMenu* physicsMenu = new QMenu(tr("Physics"), this);
+    ui->menuBar->insertMenu(timelineMenu->menuAction(), physicsMenu);
+    a = physicsMenu->addAction(tr("All Fixed Speeds: Drive (physics keeps running)"));
+    connect(a, &QAction::triggered, this, [this]() {
+        if(ui->tabChooser->currentIndex() == 0) return;
+        ((trackWidget*)ui->tabChooser->currentWidget())->setAllDriveModes(0);
+        emit emitMessage(tr("All fixed speed sections now drive the train - the physics keeps running"), 5000);
+    });
+    a = physicsMenu->addAction(tr("All Fixed Speeds: Hard (like FVD++)"));
+    connect(a, &QAction::triggered, this, [this]() {
+        if(ui->tabChooser->currentIndex() == 0) return;
+        ((trackWidget*)ui->tabChooser->currentWidget())->setAllDriveModes(1);
+        emit emitMessage(tr("All fixed speed sections now set the speed hard, like FVD++"), 5000);
+    });
 
     // updates from GitHub
     quitWithoutAsking = false;

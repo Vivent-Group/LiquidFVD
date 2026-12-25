@@ -66,8 +66,85 @@ float secstraight::launchDuration()
 // Launch / brake: the speed changes at a constant rate fAccel (m/s^2) until it reaches fVel.
 // Integrated in fixed time steps of 1/F_HZ like every other section, so node index = ride time
 // and the POV ride / play head show the real acceleration.
+// Tilt track: the brake holds the train - its middle at the middle of the tilt track - at
+// standstill, for fHoldTime seconds, then lets go. From there it rolls with gravity, friction
+// and air resistance only. The half behind the train's middle is only geometry (a few ms).
+int secstraight::updateTilt()
+{
+    while(lNodes.size() > 1) {
+        lNodes.removeAt(1);
+    }
+    lNodes[0].updateNorm();
+    float L = getMaxArgument();
+    if(!(L > 0.02f)) L = 0.02f;
+    fHoldTime = qMax(0.f, fHoldTime);
+    fHLength = L;
+
+    float diff = lNodes[0].fRollSpeed;
+    rollFunc->funcList.at(0)->translateValues(diff);
+    rollFunc->translateValues(rollFunc->funcList.at(0));
+
+    auto advance = [&](float ds, float vel, float sTotal) {
+        lNodes.append(lNodes.last());
+        int k = lNodes.size()-1;
+        mnode* prevNode = &lNodes[k-1];
+        mnode* curNode = &lNodes[k];
+        curNode->vPos += curNode->vDir*ds;
+        curNode->setRoll(0.f);
+        curNode->forceNormal = -curNode->vNorm.y;
+        curNode->forceLateral = -curNode->vLat.y;
+        curNode->fDistFromLast = glm::distance(curNode->vPosHeart(parent->fHeart), prevNode->vPosHeart(parent->fHeart));
+        curNode->fTotalLength += curNode->fDistFromLast;
+        curNode->fHeartDistFromLast = glm::distance(curNode->vPos, prevNode->vPos);
+        curNode->fTotalHeartLength += curNode->fHeartDistFromLast;
+        curNode->fRollSpeed = 0.f;
+        calcDirFromLast(k);
+        curNode->fAngleFromLast = 0.0;
+        curNode->fDirFromLast = 0.0;
+        curNode->fYawFromLast = 0.0;
+        curNode->fPitchFromLast = 0.0;
+        curNode->fTrackAngleFromLast = 0.0;
+        curNode->fVel = vel;
+        curNode->fEnergy = 0.5f*vel*vel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+        Q_UNUSED(sTotal)
+    };
+
+    // 1) behind the train's middle: geometry only
+    lNodes[0].fVel = 0.f;
+    lNodes[0].fEnergy = F_G*(lNodes[0].vPosHeart(parent->fHeart*0.9f).y + lNodes[0].fTotalLength*parent->fFriction);
+    const int geoSteps = 10;
+    for(int k = 1; k <= geoSteps; ++k) advance(0.5f*L/geoSteps, 0.f, 0.f);
+    // 2) held by the brake
+    int hold = (int)(fHoldTime*F_HZ + 0.5f);
+    for(int k = 0; k < hold; ++k) advance(0.f, 0.f, 0.f);
+    // 3) released: rolls from standstill
+    const float dt = 1.f/F_HZ;
+    float s = 0.f, rest = 0.5f*L;
+    float v = 0.f;
+    const int maxNodes = 600*(int)F_HZ;
+    int guard = 0;
+    while(s < rest - 1e-5f && guard++ < maxNodes) {
+        const mnode& last = lNodes.last();
+        float along = -F_G*last.vDir.y - F_G*parent->fFriction - v*v*parent->fResistance;
+        if(v <= 0.f && along <= 0.f) {
+            qWarning("tilt track: the train does not roll at this angle");
+            break;
+        }
+        float ds = v*dt + 0.5f*qMax(0.f, along)*dt*dt;
+        if(s + ds > rest) ds = rest - s;
+        float vNew = std::sqrt(qMax(0.f, v*v + 2.f*along*ds));
+        advance(ds, vNew, s);
+        s += ds;
+        v = vNew;
+    }
+    if(lNodes.size()) length = lNodes.last().fTotalLength - lNodes.first().fTotalLength;
+    else length = 0;
+    return 0;
+}
+
 int secstraight::updateLaunch()
 {
+    if(isTilt()) return updateTilt();
     while(lNodes.size() > 1) {
         lNodes.removeAt(1);
     }
@@ -161,21 +238,23 @@ int secstraight::updateLaunch()
 
 template<class S> static void saveLaunchT(section* s, S* file)
 {
-    int version = 1;
+    int version = 2;
     writeBytes(file, (const char*)&version, sizeof(int));
     writeBytes(file, (const char*)&s->iLaunch, sizeof(int));
     writeBytes(file, (const char*)&s->fAccel, sizeof(float));
     writeBytes(file, (const char*)&s->bFromZero, sizeof(bool));
+    writeBytes(file, (const char*)&s->fHoldTime, sizeof(float));
 }
 
 template<class S> static void loadLaunchT(section* s, S* file)
 {
     int version = readInt(file);
-    Q_UNUSED(version)
     s->iLaunch = readInt(file);
     s->fAccel = readFloat(file);
     s->bFromZero = readBool(file);
-    if(s->iLaunch < 0 || s->iLaunch > 2) s->iLaunch = 0;
+    if(version >= 2) s->fHoldTime = readFloat(file);
+    if(s->iLaunch < 0 || s->iLaunch > 3) s->iLaunch = 0;
+    if(!(s->fHoldTime >= 0.f && s->fHoldTime < 3600.f)) s->fHoldTime = 0.f;
     if(!(s->fAccel > 0.01f && s->fAccel < 1000.f)) s->fAccel = 1.2f*F_G;
 }
 
@@ -254,8 +333,7 @@ int secstraight::updateSection(int)
             curNode->fEnergy -= (curNode->fVel*curNode->fVel*curNode->fVel/F_HZ * parent->fResistance);
             curNode->fVel = sqrt(2.f*(curNode->fEnergy-F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y+curNode->fTotalLength*parent->fFriction)));
         } else {
-            curNode->fVel = this->fVel;
-            curNode->fEnergy = 0.5*fVel*fVel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+            applyDrive(curNode);   // fixed speed = a drive / brake, the physics keeps running
         }
 
         this->length += curNode->fDistFromLast;

@@ -44,6 +44,10 @@ section::section(track* getParent, enum secType _type, mnode* first)
     iLaunch = 0;
     fAccel = 1.2f*F_G;
     bFromZero = false;
+    fHoldTime = 0.f;
+    iDriveMode = 0;
+    fDriveAccel = 2.f*F_G;
+    fDriveBrake = 0.f;
 }
 
 section::~section()
@@ -361,6 +365,60 @@ bool section::setLocked(eFunctype func, int _id, bool _locked)
     }
     return false;
 }
+
+void section::applyDrive(mnode* curNode)
+{
+    // curNode still carries the previous node's speed and energy
+    float pot = F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+    if(iDriveMode == 1) {
+        curNode->fVel = fVel;
+        curNode->fEnergy = 0.5f*fVel*fVel + pot;
+        return;
+    }
+    float vPrev = curNode->fVel;
+    float energy = curNode->fEnergy - vPrev*vPrev*vPrev/F_HZ*parent->fResistance;
+    float e = energy - pot;
+    float v = e > 0.f ? std::sqrt(2.f*e) : 0.f;          // rolling freely
+    const float dt = 1.f/F_HZ;
+    if(v < fVel) {
+        v = qMin(fVel, v + fDriveAccel*dt);              // the drive pushes up to its speed
+    } else if(v > fVel && fDriveBrake > 0.f) {
+        v = qMax(fVel, v - fDriveBrake*dt);              // faster: braked by the drive (0 = runs free)
+    }
+    curNode->fVel = v;
+    curNode->fEnergy = 0.5f*v*v + pot;
+}
+
+bool section::driveIsDefault() const
+{
+    return iDriveMode == 0 && std::fabs(fDriveAccel - 2.f*F_G) < 1e-4f && fDriveBrake == 0.f;
+}
+
+template<class S> static void saveDriveT(section* s, S* file)
+{
+    if(s->driveIsDefault()) return;              // default drive: no record, files stay FVD++ compatible
+    *file << "DRV";
+    int version = 1;
+    writeBytes(file, (const char*)&version, sizeof(int));
+    writeBytes(file, (const char*)&s->iDriveMode, sizeof(int));
+    writeBytes(file, (const char*)&s->fDriveAccel, sizeof(float));
+    writeBytes(file, (const char*)&s->fDriveBrake, sizeof(float));
+}
+
+template<class S> static void loadDriveT(section* s, S* file)
+{
+    int version = readInt(file);
+    Q_UNUSED(version)
+    s->iDriveMode = readInt(file);
+    s->fDriveAccel = readFloat(file);
+    s->fDriveBrake = readFloat(file);
+    if(s->iDriveMode < 0 || s->iDriveMode > 1) s->iDriveMode = 0;
+}
+
+void section::saveDrive(std::fstream& file)      { saveDriveT(this, &file); }
+void section::saveDrive(std::stringstream& file) { saveDriveT(this, &file); }
+void section::loadDrive(std::fstream& file)      { loadDriveT(this, &file); }
+void section::loadDrive(std::stringstream& file) { loadDriveT(this, &file); }
 
 float section::getSpeed()
 {

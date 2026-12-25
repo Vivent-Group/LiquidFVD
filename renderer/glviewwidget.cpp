@@ -690,9 +690,10 @@ void glViewWidget::paintGL()
 		else
 		{
 			glm::mat4 anchorBase = glm::translate(gloParent->curTrack()->startPos) * glm::rotate(TO_RAD(gloParent->curTrack()->startYaw-90.f), glm::vec3(0.f, 1.f, 0.f));
-			glm::vec3 vNormal = glm::vec3(anchorBase * glm::vec4(-povNode->vNorm, 0.f));
-			glm::vec3 vLookAt = glm::vec3(anchorBase * glm::vec4(povNode->vPos+povNode->vDirHeart(gloParent->curTrack()->fHeart), 1.f));
-			glm::vec3 vPosition = glm::vec3(anchorBase * glm::vec4(povNode->vPos, 1.f));
+			mnode* cam = cameraNode();
+			glm::vec3 vNormal = glm::vec3(anchorBase * glm::vec4(-cam->vNorm, 0.f));
+			glm::vec3 vLookAt = glm::vec3(anchorBase * glm::vec4(cam->vPos+cam->vDirHeart(gloParent->curTrack()->fHeart), 1.f));
+			glm::vec3 vPosition = glm::vec3(anchorBase * glm::vec4(cam->vPos, 1.f));
 			gluLookAt(vPosition.x, vPosition.y, vPosition.z, vLookAt.x, vLookAt.y, vLookAt.z, vNormal.x, vNormal.y, vNormal.z);
 		}
 		glMatrixMode(GL_PROJECTION);
@@ -996,6 +997,18 @@ bool glViewWidget::eventFilter(QObject* obj, QEvent* event)
 // Mouse look: the camera turns by how far the mouse moved (event deltas), never by the distance
 // between the cursor and a fixed point - on macOS moving the cursor back is not reliable, which made
 // the view spin on its own. The cursor is only put back to the middle when it gets near the edge.
+// the node the POV camera sits on: the computed point (train's middle) plus the seat offset ahead
+mnode* glViewWidget::cameraNode()
+{
+	if(!povNode) return povNode;
+	double off = projectMedia::instance()->povForward();
+	if(std::fabs(off) < 1e-3) return povNode;
+	track* t = gloParent->curTrack();
+	int idx = t->getIndexFromDist(povNode->fTotalLength + (float)off);
+	mnode* n = t->getPoint(idx);
+	return n ? n : povNode;
+}
+
 void glViewWidget::addLookDelta(double dx, double dy)
 {
 	if(moveMode) lookAccum += QPointF(dx, dy);
@@ -1561,10 +1574,11 @@ void glViewWidget::buildMatrices(float offset)
 	if(povMode)
 	{
 		anchorBase = glm::translate(gloParent->curTrack()->startPos) * glm::rotate(TO_RAD(gloParent->curTrack()->startYaw-90.f), glm::vec3(0.f, 1.f, 0.f));
-		glm::vec3 pos = povNode->vRelPos(gloParent->curTrack()->povPos.y, gloParent->curTrack()->povPos.x);
-		glm::vec3 direction = povNode->vDirHeart(gloParent->curTrack()->fHeart);
+		mnode* cam = cameraNode();
+		glm::vec3 pos = cam->vRelPos(gloParent->curTrack()->povPos.y, gloParent->curTrack()->povPos.x);
+		glm::vec3 direction = cam->vDirHeart(gloParent->curTrack()->fHeart);
 		glm::vec3 front = direction;
-		glm::vec3 side = povNode->vLatHeart(gloParent->curTrack()->fHeart);
+		glm::vec3 side = cam->vLatHeart(gloParent->curTrack()->fHeart);
 		glm::vec3 down = glm::cross(front, side);
 		direction = glm::angleAxis((float)(-headPos.z), down) * glm::angleAxis((float)(headPos.y*180.f/F_PI), side) * direction;
 		side = glm::angleAxis((float)(-headPos.z), down) * side;
@@ -1573,7 +1587,7 @@ void glViewWidget::buildMatrices(float offset)
 
 		ModelMatrix = glm::lookAt(glm::vec3(anchorBase * glm::vec4(pos, 1.f)), glm::vec3(anchorBase * glm::vec4(pos+direction, 1.f)), -glm::vec3(anchorBase * glm::vec4(down, 0.f)));
 		cameraPos = glm::vec3(anchorBase * glm::vec4(pos, 1.f));
-		cameraDir = glm::vec3(anchorBase * glm::vec4(povNode->vDirHeart(gloParent->curTrack()->fHeart), 0.f));
+		cameraDir = glm::vec3(anchorBase * glm::vec4(cam->vDirHeart(gloParent->curTrack()->fHeart), 0.f));
 	}
 	else
 	{

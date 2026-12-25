@@ -39,6 +39,7 @@ public:
 
     // launch / brake
     int updateLaunch();
+    int updateTilt();
     float launchStartSpeed();
     float launchLength();
     float launchDuration();

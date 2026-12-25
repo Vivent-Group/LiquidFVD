@@ -32,6 +32,7 @@
 #include <QDoubleSpinBox>
 #include <QCheckBox>
 #include <QFormLayout>
+#include <QComboBox>
 #include <QVBoxLayout>
 #include "secstraight.h"
 
@@ -44,6 +45,7 @@ trackWidget::trackWidget(QWidget *parent) :
     phantomChanges = false;
     ui->setupUi(this);
     buildLaunchFrame();
+    buildDriveFrame();
     //track = new trackHandler("blubb", 255);
 
     ui->sectionListWidget->setItemDelegateForColumn(0, new NoEditDelegate(this));
@@ -76,6 +78,7 @@ trackWidget::trackWidget(QWidget *parent, trackHandler* _track) :
     phantomChanges = false;
     ui->setupUi(this);
     buildLaunchFrame();
+    buildDriveFrame();
     inTrack = _track;
 
     ui->sectionListWidget->setItemDelegateForColumn(0, new NoEditDelegate(this));
@@ -128,6 +131,7 @@ void trackWidget::on_addButton_released()
     menu->addSeparator();
     menu->addAction("Launch Section", this, SLOT(addLaunchSec()));
     menu->addAction("Brake Run", this, SLOT(addBrakeSec()));
+    menu->addAction("Tilt Track", this, SLOT(addTiltSec()));
 
     menu->popup(this->cursor().pos());
 }
@@ -242,6 +246,8 @@ void trackWidget::addLaunchSec()    { addSpeedSection(1, false); }
 void trackWidget::addBrakeSec()     { addSpeedSection(2, false); }
 void trackWidget::appendLaunchSec() { addSpeedSection(1, true); }
 void trackWidget::appendBrakeSec()  { addSpeedSection(2, true); }
+void trackWidget::addTiltSec()      { addSpeedSection(3, false); }
+void trackWidget::appendTiltSec()   { addSpeedSection(3, true); }
 
 void trackWidget::addSpeedSection(int kind, bool append)
 {
@@ -258,13 +264,18 @@ void trackWidget::addSpeedSection(int kind, bool append)
     if(kind == 1) {
         sec->fAccel = 1.2f*F_G;
         sec->fVel = qMax(vIn + 15.f, 100.f/3.6f);   // default: + 54 km/h, at least 100 km/h
-    } else {
+    } else if(kind == 2) {
         sec->fAccel = 0.6f*F_G;
         sec->fVel = qMax(0.f, vIn*0.5f);
+    } else {
+        sec->fVel = 0.f;
+        sec->fHoldTime = 0.f;
     }
-    sec->sName = kind == 1 ? QString("Launch") : QString("Brake Run");
-    // default length: just long enough to reach the target speed
-    {
+    sec->sName = kind == 1 ? QString("Launch") : kind == 2 ? QString("Brake Run") : QString("Tilt");
+    if(kind == 3) {
+        sec->rollFunc->setMaxArgument(12.f);          // tilt track length; the train's middle starts at its middle
+    } else {
+        // default length: just long enough to reach the target speed
         float needed = ((secstraight*)sec)->launchLength();
         sec->rollFunc->setMaxArgument(qMax(1.f, std::ceil(needed*10.f)/10.f));
     }
@@ -291,9 +302,99 @@ void trackWidget::refreshSectionLabels()
     for(int i = 0; i < sectionList.size(); ++i) {
         section* sec = sectionList[i]->sectionData;
         if(!sec || sectionList[i]->type != straight) continue;
-        sectionList[i]->listItem->setText(2, sec->isLaunch() ? QString("Launch") : sec->isBrake() ? QString("Brake Run") : QString("Straight"));
+        sectionList[i]->listItem->setText(2, sec->isLaunch() ? QString("Launch") : sec->isBrake() ? QString("Brake Run") : sec->isTilt() ? QString("Tilt") : QString("Straight"));
     }
     phantomChanges = oldP;
+}
+
+void trackWidget::buildDriveFrame()
+{
+    mDriveFrame = new QFrame(this);
+    mDriveFrame->setFrameShape(ui->straightFrame->frameShape());
+    mDriveFrame->setFrameShadow(ui->straightFrame->frameShadow());
+    QFormLayout* form = new QFormLayout(mDriveFrame);
+    QLabel* title = new QLabel(tr("Drive (fixed speed)"), mDriveFrame);
+    QFont bf = title->font();
+    bf.setBold(true);
+    title->setFont(bf);
+    title->setToolTip(tr("A fixed speed is a drive: slower trains are pushed up to the speed,\n"
+                         "gravity still acts - over a lift crest the train speeds up freely."));
+    form->addRow(title);
+    mDriveMode = new QComboBox(mDriveFrame);
+    mDriveMode->addItem(tr("Drive (physics keeps running)"));
+    mDriveMode->addItem(tr("Hard fixed speed (like FVD++)"));
+    form->addRow(tr("Mode"), mDriveMode);
+    mDriveAccel = new QDoubleSpinBox(mDriveFrame);
+    mDriveAccel->setDecimals(2);
+    mDriveAccel->setRange(0.01, 10.);
+    mDriveAccel->setSingleStep(0.1);
+    mDriveAccel->setSuffix(" g");
+    mDriveAccel->setKeyboardTracking(false);
+    mDriveAccel->setToolTip(tr("How hard the drive pushes a slower train up to the speed (chain lift: high, e.g. 2 g;\n"
+                               "friction wheels: lower)."));
+    form->addRow(tr("Drive force"), mDriveAccel);
+    mDriveBrake = new QDoubleSpinBox(mDriveFrame);
+    mDriveBrake->setDecimals(2);
+    mDriveBrake->setRange(0., 10.);
+    mDriveBrake->setSingleStep(0.05);
+    mDriveBrake->setSuffix(" g");
+    mDriveBrake->setKeyboardTracking(false);
+    mDriveBrake->setToolTip(tr("How hard a faster train is braked back to the speed.\n"
+                               "0 = runs free (chain lift over the crest); > 0 e.g. friction wheels / trims."));
+    form->addRow(tr("Brake factor"), mDriveBrake);
+    QWidget* host = ui->straightFrame->parentWidget();
+    QBoxLayout* box = host ? qobject_cast<QBoxLayout*>(host->layout()) : NULL;
+    if(box) box->insertWidget(box->indexOf(ui->advancedFrame) + 1, mDriveFrame);
+    mDriveFrame->hide();
+    connect(mDriveMode, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int){ driveParamsChanged(); });
+    connect(mDriveAccel, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ driveParamsChanged(); });
+    connect(mDriveBrake, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ driveParamsChanged(); });
+}
+
+void trackWidget::setupDriveFrame()
+{
+    section* sec = selSection ? selSection->sectionData : NULL;
+    bool show = sec && !sec->bSpeed && !sec->isSpeedSection()
+            && (sec->type == straight || sec->type == curved || sec->type == forced || sec->type == geometric);
+    mDriveFrame->setVisible(show);
+    if(!show) return;
+    bool oldP = phantomChanges;
+    phantomChanges = true;
+    mDriveMode->setCurrentIndex(sec->iDriveMode);
+    mDriveAccel->setValue(sec->fDriveAccel/F_G);
+    mDriveBrake->setValue(sec->fDriveBrake/F_G);
+    mDriveAccel->setEnabled(sec->iDriveMode == 0);
+    mDriveBrake->setEnabled(sec->iDriveMode == 0);
+    phantomChanges = oldP;
+}
+
+void trackWidget::setAllDriveModes(int mode)
+{
+    track* t = inTrack->trackData;
+    for(section* s: t->lSections) s->iDriveMode = mode;
+    t->hasChanged = true;
+    t->updateTrack(0, 0);
+    setupDriveFrame();
+    updateSectionFrame();
+    gloParent->updateInfoPanel();
+    inTrack->graphWidgetItem->redrawGraphs();
+}
+
+void trackWidget::driveParamsChanged()
+{
+    if(phantomChanges) return;
+    section* sec = inTrack->trackData->activeSection;
+    if(!sec) return;
+    sec->iDriveMode = mDriveMode->currentIndex();
+    sec->fDriveAccel = mDriveAccel->value()*F_G;
+    sec->fDriveBrake = mDriveBrake->value()*F_G;
+    mDriveAccel->setEnabled(sec->iDriveMode == 0);
+    mDriveBrake->setEnabled(sec->iDriveMode == 0);
+    inTrack->trackData->hasChanged = true;
+    inTrack->trackData->updateTrack(sec, 0);
+    updateSectionFrame();
+    gloParent->updateInfoPanel();
+    inTrack->graphWidgetItem->redrawGraphs();
 }
 
 void trackWidget::buildLaunchFrame()
@@ -331,6 +432,14 @@ void trackWidget::buildLaunchFrame()
     form->addRow(tr("Target speed"), mLaunchSpeed);
     form->addRow(tr("Acceleration"), mLaunchAccel);
     form->addRow(tr("Length"), mLaunchLength);
+    mLaunchHold = new QDoubleSpinBox(mLaunchFrame);
+    mLaunchHold->setDecimals(2);
+    mLaunchHold->setRange(0., 600.);
+    mLaunchHold->setSingleStep(0.5);
+    mLaunchHold->setSuffix(" s");
+    mLaunchHold->setKeyboardTracking(false);
+    mLaunchHold->setToolTip(tr("How long the brake holds the train on the tilted track before it lets go."));
+    form->addRow(tr("Hold time"), mLaunchHold);
     form->addRow(QString(), mLaunchFromZero);
     v->addLayout(form);
 
@@ -348,6 +457,7 @@ void trackWidget::buildLaunchFrame()
     connect(mLaunchSpeed, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
     connect(mLaunchAccel, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
     connect(mLaunchLength, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
+    connect(mLaunchHold, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
     connect(mLaunchFromZero, &QCheckBox::toggled, [this](bool){ launchParamsChanged(); });
 }
 
@@ -366,6 +476,19 @@ void trackWidget::setupLaunchFrame()
     mLaunchFrame->findChild<QFormLayout*>()->labelForField(mLaunchAccel)->setProperty("text", sec->isLaunch() ? tr("Acceleration") : tr("Deceleration"));
     mLaunchFromZero->setChecked(sec->bFromZero);
     mLaunchFromZero->setVisible(sec->isLaunch());
+    mLaunchHold->setValue(sec->fHoldTime);
+    {
+        bool tilt = sec->isTilt();
+        QFormLayout* form = mLaunchFrame->findChild<QFormLayout*>();
+        QWidget* speedWidgets[] = { mLaunchSpeed, mLaunchAccel };
+        for(QWidget* wdg : speedWidgets) {
+            wdg->setVisible(!tilt);
+            if(form->labelForField(wdg)) form->labelForField(wdg)->setVisible(!tilt);
+        }
+        mLaunchHold->setVisible(tilt);
+        if(form->labelForField(mLaunchHold)) form->labelForField(mLaunchHold)->setVisible(tilt);
+        if(tilt) mLaunchTitle->setText(tr("Tilt Track"));
+    }
     phantomChanges = oldP;
     updateLaunchInfo();
 }
@@ -376,6 +499,20 @@ void trackWidget::updateLaunchInfo()
     if(!sec || !sec->isSpeedSection() || sec->type != straight) return;
     secstraight* st = (secstraight*)sec;
     float f = gloParent->mOptions->getSpeedFactor();
+    if(sec->isTilt()) {
+        QString unit = gloParent->mOptions->getSpeedString().trimmed();
+        float vEnd = sec->lNodes.size() ? sec->lNodes.last().fVel : 0.f;
+        float tRoll = (sec->lNodes.size() - 1 - 10)/F_HZ - sec->fHoldTime;
+        mLaunchInfo->setStyleSheet(QString());
+        mLaunchInfo->setText(tr("The train's middle stands at the middle of the tilt track,\n"
+                                "held %1 s, then rolls from 0: leaves the tilt track at %2 %3 after %4 s.")
+                             .arg(sec->fHoldTime, 0, 'f', 2).arg(vEnd*f, 0, 'f', 1).arg(unit).arg(qMax(0.f, tRoll), 0, 'f', 2));
+        if(vEnd < 0.01f && sec->lNodes.size() > 1) {
+            mLaunchInfo->setStyleSheet("color: #e8a33d;");
+            mLaunchInfo->setText(tr("The train does not roll: tilt the track (e.g. pitch -90 deg) before this section."));
+        }
+        return;
+    }
     float lf = gloParent->mOptions->getLengthFactor();
     QString unit = gloParent->mOptions->getSpeedString().trimmed();
     QString lunit = gloParent->mOptions->getLengthString().trimmed();
@@ -412,6 +549,7 @@ void trackWidget::launchParamsChanged()
     sec->fVel = mLaunchSpeed->value()/gloParent->mOptions->getSpeedFactor();
     sec->fAccel = mLaunchAccel->value()*F_G;
     sec->bFromZero = mLaunchFromZero->isChecked();
+    sec->fHoldTime = mLaunchHold->value();
     float len = mLaunchLength->value()/gloParent->mOptions->getLengthFactor();
     if(std::fabs(len - sec->rollFunc->getMaxArgument()) > 1e-4f) sec->rollFunc->setMaxArgument(len);
     inTrack->trackData->updateTrack(sec, 0);
@@ -465,6 +603,7 @@ void trackWidget::on_sectionListWidget_itemSelectionChanged()
         ui->sectionFrame->hide();
         ui->optionsFrame->hide();
         mLaunchFrame->hide();
+        mDriveFrame->hide();
     } else {
         QTreeWidgetItem* selected = ui->sectionListWidget->selectedItems().at(0);
         int index = getSection(selected);
@@ -564,6 +703,7 @@ void trackWidget::on_sectionListWidget_itemSelectionChanged()
                 setupLaunchFrame();
             }
             mLaunchFrame->setVisible(speedSec);
+            setupDriveFrame();
         }
 
         inTrack->trackData->activeSection = selSection->sectionData;
@@ -1009,6 +1149,7 @@ void trackWidget::on_straightSpeedCheck_stateChanged(int arg1)
         inTrack->mUndoHandler->addAction(temp);
         gloParent->setUndoButtons();
     }
+    setupDriveFrame();
 }
 
 void trackWidget::on_straightSpeedBox_valueChanged(double arg1)
@@ -1075,6 +1216,7 @@ void trackWidget::on_curvedSpeedCheck_stateChanged(int arg1)
         inTrack->mUndoHandler->addAction(temp);
         gloParent->setUndoButtons();
     }
+    setupDriveFrame();
 }
 
 void trackWidget::on_curvedSpeedBox_valueChanged(double arg1)
@@ -1233,6 +1375,7 @@ void trackWidget::on_advancedSpeedCheck_stateChanged(int arg1)
         inTrack->mUndoHandler->addAction(temp);
         gloParent->setUndoButtons();
     }
+    setupDriveFrame();
 }
 
 void trackWidget::on_advancedSpeedBox_valueChanged(double arg1)
@@ -1266,6 +1409,7 @@ void trackWidget::on_sectionListWidget_customContextMenuRequested(const QPoint &
         menu->addAction("Add Geometric Section", this, SLOT(addGeometricSec()));
         menu->addAction("Add Launch Section", this, SLOT(addLaunchSec()));
         menu->addAction("Add Brake Run", this, SLOT(addBrakeSec()));
+        menu->addAction("Add Tilt Track", this, SLOT(addTiltSec()));
     } else {
         menu->addAction("Append Straight Section", this, SLOT(appendStraightSec()));
         menu->addAction("Append Curved Section", this, SLOT(appendCurvedSec()));
@@ -1273,6 +1417,7 @@ void trackWidget::on_sectionListWidget_customContextMenuRequested(const QPoint &
         menu->addAction("Append Geometric Section", this, SLOT(appendGeometricSec()));
         menu->addAction("Append Launch Section", this, SLOT(appendLaunchSec()));
         menu->addAction("Append Brake Run", this, SLOT(appendBrakeSec()));
+        menu->addAction("Append Tilt Track", this, SLOT(appendTiltSec()));
         if(selSection != NULL && selSection->type != anchor) {
             menu->addAction("Remove Section", this, SLOT(on_deleteButton_released()));
         }
