@@ -4,8 +4,9 @@ import nlvm.math3d.*;
 /*
  * LiquidFVD train measuring script for NoLimits 2.
  *
- * Measures the first train of the coaster it is attached to and prints the values that
- * LiquidFVD needs (Track Properties > Cars per train / Car spacing) to the message window.
+ * Measures the first train of the coaster it is attached to and prints the train length that
+ * LiquidFVD needs (Track Properties > Train length) to the message window.
+ * Train length = cars x car spacing (centre to centre), i.e. buffer to buffer.
  *
  * Use:
  *   1. Coaster Properties > Scripts > Add, select this file (class path can stay empty).
@@ -77,13 +78,14 @@ public class LiquidFVDTrainInfo extends Script
         System.out.println("Cars per train: " + cars);
         if (cars > 1)
         {
-            System.out.println("Car spacing (centre to centre): " + (sum / (cars - 1)) + " m");
-            System.out.println("  smallest " + minD + " m, largest " + maxD + " m");
-            System.out.println("First to last car centre: " + firstToLast + " m");
+            float spacing = sum / (cars - 1);
+            System.out.println("TRAIN LENGTH for LiquidFVD: " + (cars * spacing) + " m");
+            System.out.println("  car spacing (centre to centre) " + spacing + " m, smallest " + minD + " m, largest " + maxD + " m");
+            System.out.println("  first to last car centre " + firstToLast + " m");
         }
         System.out.println("Bogies: " + bogies);
         if (bogies > 1)
             System.out.println("Mean bogie spacing: " + (bogieSum / (bogies - 1)) + " m");
-        System.out.println("Enter 'Cars per train' and 'Car spacing' in LiquidFVD: Track > Properties.");
+        System.out.println("Enter the train length in LiquidFVD: Track Properties > Train length (and save it as a preset).");
     }
 }

@@ -97,11 +97,10 @@ public:
     float fHeart;
     float fFriction;
     float fResistance;
-    // LiquidFVD: the train. 0 cars = a single point at the train's middle (FVD++).
-    // With cars the potential energy uses the mean height of all car centres, spaced
-    // fCarSpacing apart and centred on the computed point - like a real, rigid train.
-    int iCars;
-    float fCarSpacing;
+    // LiquidFVD: the train. Length 0 = a single point at the train's middle (FVD++).
+    // With a length the potential energy uses the mean height of the whole train (mass spread
+    // evenly from buffer to buffer), centred on the computed point - like a real, rigid train.
+    float fTrainLength;
     QVector<float> trainProfile;      // height correction (mean of cars - middle), every TRAIN_STEP m
     float potHeight(mnode* n);        // height used for the potential energy at this node
     float potSlope(float s);          // d(train correction)/ds at track distance s
