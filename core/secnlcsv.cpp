@@ -62,7 +62,7 @@ int secnlcsv::updateSection(int node)
             calcDirFromLast(numNode);
 
             energy -= v*v*v/F_HZ * parent->fResistance;
-            float pot = F_G*(currentNode->vPosHeart(parent->fHeart*0.9f).y + currentNode->fTotalLength*parent->fFriction);
+            float pot = F_G*(parent->potHeight(currentNode) + currentNode->fTotalLength*parent->fFriction);
             float e = energy - pot;
             v = e > 0.f ? std::sqrt(2.f*e) : 0.f;
             // the element carries no lifts or launches: the anchor speed works as the minimum

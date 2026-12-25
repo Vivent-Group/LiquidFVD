@@ -52,6 +52,8 @@ track::track(trackHandler* _parent, glm::vec3 startPos, float startYaw, float he
     this->fHeart = heartLine;
     fFriction = 0.03f;
     fResistance = 2e-5;
+    iCars = 0;
+    fCarSpacing = 2.f;
     hasChanged = true;
     drawTrack = true;
     drawHeartline = 0;
@@ -242,6 +244,43 @@ void track::updateTrack(int index, int iNode)
     {
 		lSections.at(i)->lNodes.prepend(lSections.at(i-1)->lNodes[lSections.at(i-1)->lNodes.size()-1]);
         lSections.at(i)->updateSection(0);
+    }
+
+    // train with cars: the height correction depends on the track ahead of the train's middle,
+    // which force sections only build while computing. Recompute from the first place where the
+    // correction changed, until it settles (1 cm).
+    if(iCars > 1) {
+        for(int pass = 0; pass < 4; ++pass) {
+            QVector<float> prof;
+            rebuildTrainProfile(&prof);
+            if(pass >= 2) {      // damp oscillations on speed-sensitive (force) sections
+                for(int k = 0; k < prof.size() && k < trainProfile.size(); ++k) prof[k] = 0.5f*(prof[k] + trainProfile[k]);
+            }
+            int firstChange = -1;
+            for(int k = 0; k < prof.size(); ++k) {
+                float old = k < trainProfile.size() ? trainProfile[k] : 0.f;
+                if(std::fabs(prof[k] - old) > 0.01f) { firstChange = k; break; }
+            }
+            trainProfile = prof;
+            if(firstChange < 0) break;
+            float sChange = firstChange*0.1f;
+            int from = 0, startNode = 0;
+            for(int i = 0; i < lSections.size(); ++i) {
+                if(lSections[i]->lNodes.last().fTotalLength >= sChange) { from = i; break; }
+                startNode += lSections[i]->lNodes.size()-1;
+                from = i;
+            }
+            lSections.at(from)->updateSection(0);
+            for(int i = from+1; i < lSections.size(); i++)
+            {
+                lSections.at(i)->lNodes.prepend(lSections.at(i-1)->lNodes[lSections.at(i-1)->lNodes.size()-1]);
+                lSections.at(i)->updateSection(0);
+            }
+            if(from < index) { index = from; updateFrom = 0; }
+            if(startNode < nodeAt) nodeAt = startNode;
+        }
+    } else if(trainProfile.size()) {
+        trainProfile.clear();
     }
 
     if(useSmoothing && smoother && smoother->active()) smoother->applyRollSmooth(nodeAt);
@@ -1006,6 +1045,7 @@ QString track::saveTrack(fstream& file, trackWidget* _widget)
     writeBytes(&file, (const char*)&size, sizeof(int));
 
 
+    saveTrain(file);                            // LiquidFVD: train, before the first section
     for(int i = 0; i < lSections.size(); ++i)
     {
         lSections.at(i)->saveSection(file);
@@ -1066,6 +1106,12 @@ QString track::loadTrack(fstream& file, trackWidget* _widget)
     for(int i = 0; i < size; ++i)
     {
         temp = readString(&file, 3);
+        if(temp == "TRN")
+        {
+            loadTrain(file);
+            --i;
+            continue;
+        }
         if(temp == "DRV")
         {
             // drive settings of the section before - not a section of its own
@@ -1378,4 +1424,92 @@ void track::getSecNode(int index, int *node, int *section)
     *node = index;
     *section = i;
     return;
+}
+
+// ---------------------------------------------------------------------------------------------
+// LiquidFVD: train length
+
+static const float TRAIN_STEP = 0.1f;
+
+// height for the potential energy: the node's own height plus the train correction.
+// The correction is taken relative to the start, so the anchor energy needs no change.
+float track::potHeight(mnode* n)
+{
+    float y = n->vPosHeart(fHeart*0.9f).y;
+    if(iCars < 2 || trainProfile.size() < 2) return y;
+    float f = n->fTotalLength/TRAIN_STEP;
+    if(!(f > 0.f)) return y + trainProfile[0];
+    int k = (int)f;
+    if(k >= trainProfile.size()-1) return y + trainProfile.last();
+    float t = f - k;
+    return y + trainProfile[k]*(1.f-t) + trainProfile[k+1]*t;
+}
+
+float track::potSlope(float s)
+{
+    if(iCars < 2 || trainProfile.size() < 2) return 0.f;
+    int k = (int)(s/TRAIN_STEP);
+    if(k < 0) k = 0;
+    if(k > trainProfile.size()-2) k = trainProfile.size()-2;
+    return (trainProfile[k+1] - trainProfile[k])/TRAIN_STEP;
+}
+
+void track::rebuildTrainProfile(QVector<float>* out)
+{
+    out->clear();
+    int n = getNumPoints();
+    if(iCars < 2 || n < 1) return;
+    // height of the heart line over the track distance, extended straight before the start
+    // and after the end
+    QVector<float> S, Y;
+    S.reserve(n+1); Y.reserve(n+1);
+    for(int i = 0; i <= n; ++i) {
+        mnode* p = getPoint(i);
+        if(!(p->fTotalLength == p->fTotalLength) || !(p->vPos.y == p->vPos.y)) break;   // train stalled: track ends here
+        if(S.size() && p->fTotalLength <= S.last() + 1e-5f) continue;
+        S.append(p->fTotalLength);
+        Y.append(p->vPosHeart(fHeart*0.9f).y);
+    }
+    if(S.size() < 2) return;
+    float dy0 = getPoint(0)->vDir.y;
+    float dy1 = (Y[Y.size()-1] - Y[Y.size()-2])/qMax(1e-4f, S[S.size()-1] - S[S.size()-2]);
+    auto height = [&](float s) -> float {
+        if(s <= S.first()) return Y.first() + dy0*(s - S.first());
+        if(s >= S.last()) return Y.last() + dy1*(s - S.last());
+        int lo = 0, hi = S.size()-1;
+        while(hi - lo > 1) { int m = (lo+hi)/2; if(S[m] <= s) lo = m; else hi = m; }
+        float t = (s - S[lo])/(S[hi] - S[lo]);
+        return Y[lo]*(1.f-t) + Y[hi]*t;
+    };
+    int steps = (int)(S.last()/TRAIN_STEP) + 2;
+    out->resize(steps);
+    float base = 0.f;
+    for(int k = 0; k < steps; ++k) {
+        float s = k*TRAIN_STEP;
+        float sum = 0.f;
+        for(int c = 0; c < iCars; ++c) sum += height(s + (c - 0.5f*(iCars-1))*fCarSpacing);
+        float d = sum/iCars - height(s);
+        if(k == 0) base = d;
+        (*out)[k] = d - base;
+    }
+}
+
+void track::saveTrain(std::fstream& file)
+{
+    if(iCars < 2 || lSections.isEmpty()) return;   // point train: nothing, files stay FVD++ compatible
+    file << "TRN";
+    int version = 1;
+    writeBytes(&file, (const char*)&version, sizeof(int));
+    writeBytes(&file, (const char*)&iCars, sizeof(int));
+    writeBytes(&file, (const char*)&fCarSpacing, sizeof(float));
+}
+
+void track::loadTrain(std::fstream& file)
+{
+    int version = readInt(&file);
+    Q_UNUSED(version)
+    iCars = readInt(&file);
+    fCarSpacing = readFloat(&file);
+    if(iCars < 0 || iCars > 100) iCars = 0;
+    if(!(fCarSpacing > 0.1f && fCarSpacing < 50.f)) fCarSpacing = 2.f;
 }

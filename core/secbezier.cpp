@@ -108,25 +108,25 @@ int secbezier::updateSection(int node)
 			float vel = bezList[b]->fVel;
             if(vel == 0.f)
             {
-                //float heightDiff = curNode->vPosHeart(parent->fHeart*0.9f).y - prevNode->vPosHeart(parent->fHeart*0.9f).y;
+                //float heightDiff = parent->potHeight(curNode) - parent->potHeight(prevNode);
                 //vel = glm::sqrt(prevNode->fVel*prevNode->fVel - 2*9.08665*heightDiff);
                 //vel = glm::sqrt(vel * vel - 2*curNode->fDistFromLast*parent->fFriction); // glm::length(forceVec + glm::vec3(0, 1.f, 0))
                 curNode->fEnergy -= (curNode->fVel*curNode->fVel*curNode->fVel/F_HZ * parent->fResistance);
-                vel = sqrt(2.f*(curNode->fEnergy-9.80665*(curNode->vPosHeart(parent->fHeart*0.9f).y+curNode->fTotalLength*parent->fFriction)));
+                vel = sqrt(2.f*(curNode->fEnergy-9.80665*(parent->potHeight(curNode)+curNode->fTotalLength*parent->fFriction)));
             }
             else
             {
-                curNode->fEnergy = 0.5*vel*vel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+                curNode->fEnergy = 0.5*vel*vel + F_G*(parent->potHeight(curNode) + curNode->fTotalLength*parent->fFriction);
             }
             if(vel < 1.f)
             {
                 vel = 1.f;
-                curNode->fEnergy = 0.5*vel*vel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+                curNode->fEnergy = 0.5*vel*vel + F_G*(parent->potHeight(curNode) + curNode->fTotalLength*parent->fFriction);
             }
             if(vel != vel)
             {
                 vel = 10.f;
-                curNode->fEnergy = 0.5*vel*vel + F_G*(curNode->vPosHeart(parent->fHeart*0.9f).y + curNode->fTotalLength*parent->fFriction);
+                curNode->fEnergy = 0.5*vel*vel + F_G*(parent->potHeight(curNode) + curNode->fTotalLength*parent->fFriction);
             }
             curNode->fVel = vel;
             t += 1.f/(3000.f*lengthDir/vel);

@@ -1,0 +1,89 @@
+import com.nolimitscoaster.*;
+import nlvm.math3d.*;
+
+/*
+ * LiquidFVD train measuring script for NoLimits 2.
+ *
+ * Measures the first train of the coaster it is attached to and prints the values that
+ * LiquidFVD needs (Track Properties > Cars per train / Car spacing) to the message window.
+ *
+ * Use:
+ *   1. Coaster Properties > Scripts > Add, select this file (class path can stay empty).
+ *   2. Start Play mode while the train stands in the station (on straight track).
+ *   3. After one second the values appear in the message window.
+ */
+public class LiquidFVDTrainInfo extends Script
+{
+    private Coaster coaster;
+    private bool done = false;
+    private float waited = 0.0f;
+
+    public bool onInit()
+    {
+        coaster = sim.getCoasterForEntityId(getParentEntityId());
+        if (coaster == null)
+        {
+            System.out.println("LiquidFVDTrainInfo: please add this script to a coaster (Coaster Properties > Scripts).");
+            return false;
+        }
+        return true;
+    }
+
+    public void onNextFrame(float tick)
+    {
+        if (done) return;
+        waited += tick;
+        if (waited < 1.0f) return;
+        done = true;
+
+        if (coaster.getTrainCount() < 1)
+        {
+            System.out.println("LiquidFVDTrainInfo: the coaster has no train.");
+            return;
+        }
+        Train train = coaster.getTrainAt(0);
+        int cars = train.getCarCount();
+        Vector3f a = new Vector3f();
+        Vector3f b = new Vector3f();
+
+        float sum = 0.0f;
+        float minD = 100000.0f;
+        float maxD = 0.0f;
+        for (int i = 1; i < cars; i++)
+        {
+            train.getCarOrientationAndPosition(i - 1, null, null, null, a);
+            train.getCarOrientationAndPosition(i, null, null, null, b);
+            float d = a.distance(b);
+            sum += d;
+            if (d < minD) minD = d;
+            if (d > maxD) maxD = d;
+        }
+
+        train.getCarOrientationAndPosition(0, null, null, null, a);
+        train.getCarOrientationAndPosition(cars - 1, null, null, null, b);
+        float firstToLast = a.distance(b);
+
+        int bogies = train.getBogieCount();
+        float bogieSum = 0.0f;
+        for (int i = 1; i < bogies; i++)
+        {
+            train.getBogieOrientationAndPosition(i - 1, null, null, null, a);
+            train.getBogieOrientationAndPosition(i, null, null, null, b);
+            bogieSum += a.distance(b);
+        }
+
+        System.out.println("===== LiquidFVD train info: " + coaster.getName() + " =====");
+        System.out.println("Coaster style id: " + coaster.getCoasterStyleId());
+        System.out.println("Cars per train: " + cars);
+        if (cars > 1)
+        {
+            System.out.println("Car spacing (centre to centre): " + (sum / (cars - 1)) + " m");
+            System.out.println("  smallest " + minD + " m, largest " + maxD + " m");
+            System.out.println("First to last car centre: " + firstToLast + " m");
+        }
+        System.out.println("Bogies: " + bogies);
+        if (bogies > 1)
+            System.out.println("Mean bogie spacing: " + (bogieSum / (bogies - 1)) + " m");
+        System.out.println("Enter 'Cars per train' and 'Car spacing' in LiquidFVD: Track > Properties.");
+    }
+}
