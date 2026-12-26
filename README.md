@@ -69,6 +69,21 @@ LiquidFVD has its own app identity, so it can be installed next to an old FVD++.
 - **Bookmarks** - Ctrl+M or double-click the strip. Pink = pinned to the song, orange = pinned
   to the ride. Shown in the graph and as balls above the track in 3D.
   Music and bookmarks are saved as `<project>.timeline.json` next to the project.
+- **Drive physics for fixed speed** - fixed speed sections no longer set the speed hard: the
+  physics keeps running and the drive pushes the train up to the target speed and holds it
+  (drive force, optional brake factor). Gravity can still speed the train up past the target.
+  Per section or for the whole track (Physics menu) you can switch back to the hard fixed
+  speed of FVD++ to compare old projects.
+- **Tilt Track** - Add > Tilt Track: the train's middle stands at the middle of a level track,
+  the track tips by the tilt angle in the tilt time, the brake holds for the hold time, then the
+  train rolls from 0.
+- **POV seat position** - Timeline > POV Seat Position: put the camera ahead of the train's
+  middle, e.g. in the front row. On a tilt track it tips along with the track.
+- **Train length** - Track Properties > Train / Train length: the speed is computed from the
+  mean height of the whole train, like a real train. "Universal train" takes any length, your
+  own presets are kept for all projects. 0 = one point at the train's middle (FVD++).
+- **NoLimits train measuring** - `tools/nolimits/LiquidFVDTrainInfo.nlvm` prints the length of a
+  NoLimits 2 train for the train length field.
 
 ## Building
 
