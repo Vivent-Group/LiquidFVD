@@ -158,7 +158,7 @@ int trackMesh::createPipes(QVector<tracknode_t> &list, QList<pipeoption_t> &opti
 			curNode = &curSection->lNodes[0];
             nextNorm = -curNode->vDirHeart(-options[p].offset.y);
             nextPos = curNode->vRelPos(options[p].offset.y, options[p].offset.x);
-            nextNode = -1;
+            nextNode = 0;       // partial rebuilds rely on the start cap being node 0
             appendTrackNode(list, 0, curNode->fTotalLength);
         }
     }
@@ -1301,7 +1301,7 @@ void trackMesh::buildMeshes(int fromNode)
 
         railNode = rails.size() ? rails.last().node : 0;
 
-        if(railNode == 0)
+        if(railNode <= 0)
         {
             rails.clear();
         }

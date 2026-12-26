@@ -384,7 +384,7 @@ void waveView::paintEvent(QPaintEvent*)
         p.drawText(QRect(plotArea.left(), 0, plotArea.width(), h), Qt::AlignCenter, tr("No music loaded - use ♪ to add a song (WAV, MP3, FLAC, M4A)"));
     }
 
-    // elements: where the train's front enters each section (tilt track: the release)
+    // elements: where the train's front enters each section
     {
         track* t = g->selTrack->trackData;
         p.setFont(tagFont(font()));
@@ -401,18 +401,6 @@ void waveView::paintEvent(QPaintEvent*)
             QString label = sec->sName.isEmpty() ? QString("%1").arg(i) : QString("%1 %2").arg(i).arg(sec->sName);
             QRect r(x+2, h - efm.height() - 4, textWidth(efm, label)+10, efm.height()+3);
             drawTag(p, r, tag, label);
-        }
-        for(int i = 0; i < t->lSections.size(); ++i) {
-            section* sec = t->lSections[i];
-            if(!sec->tiltReady()) continue;
-            int x = pixelAtTime((t->getNumPoints(sec) + sec->iReleaseNode)/F_HZ);
-            if(x < -200 || x > w + 5) continue;
-            QColor c(214, 60, 160);
-            p.setPen(QPen(c, 2));
-            p.drawLine(x, 0, x, h);
-            QString label = tr("Release");
-            QRect r(x+2, h - efm.height() - 4, textWidth(efm, label)+10, efm.height()+3);
-            drawTag(p, r, c, label);
         }
         p.setFont(font());
     }
@@ -510,6 +498,12 @@ void waveView::contextMenuEvent(QContextMenuEvent* e)
     int hit = bookmarkAt(e->pos().x());
     QMenu menu(this);
 
+    if(hit >= media->userBookmarkCount()) {     // automatic (tilt release): nothing to edit
+        QAction* info = menu.addAction(tr("Release of the tilt track (set automatically)"));
+        info->setEnabled(false);
+        menu.exec(e->globalPos());
+        return;
+    }
     if(hit >= 0) {
         bookmark b = media->bookmarks()[hit];
         QAction* rename = menu.addAction(tr("Rename \"%1\"...").arg(b.name));

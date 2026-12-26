@@ -337,6 +337,28 @@ void projectMedia::setCursorTime(double t)
 //  Bookmarks
 // ---------------------------------------------------------------------------
 
+QList<bookmark> projectMedia::bookmarks() const
+{
+    QList<bookmark> all = mBookmarks;
+    if(!gloParent) return all;
+    QList<trackHandler*> tracks = gloParent->getTrackList();
+    for(int ti = 0; ti < tracks.size(); ++ti) {
+        track* t = tracks[ti]->trackData;
+        for(int si = 0; si < t->lSections.size(); ++si) {
+            section* sec = t->lSections[si];
+            if(!sec->tiltReady()) continue;
+            bookmark b;
+            b.kind = bookmark::Release;
+            b.name = QString("Release");
+            b.trackIndex = ti;
+            b.sectionIndex = si;
+            b.time = sec->iReleaseNode / F_HZ;
+            all.append(b);
+        }
+    }
+    return all;
+}
+
 void projectMedia::addBookmark(const bookmark& b)
 {
     mBookmarks.append(b);

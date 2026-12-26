@@ -38,7 +38,7 @@ struct musicBackend;
  */
 struct bookmark
 {
-    enum Kind { Music = 0, Track = 1 };
+    enum Kind { Music = 0, Track = 1, Release = 2 };   // Release: automatic, at a tilt track's release
 
     QString name;
     Kind    kind;
@@ -47,7 +47,8 @@ struct bookmark
     int     sectionIndex;   // Track bookmarks only
 
     bookmark() : kind(Music), time(0.), trackIndex(0), sectionIndex(0) {}
-    QColor color() const { return kind == Music ? QColor(230, 60, 160) : QColor(255, 165, 30); }
+    QColor color() const { return kind == Music ? QColor(230, 60, 160) : kind == Release ? QColor(245, 205, 20) : QColor(255, 165, 30); }
+    bool isAuto() const { return kind == Release; }
 };
 
 /*
@@ -96,7 +97,9 @@ public:
     void    setCursorTime(double t);
 
     // ---- bookmarks ----
-    QList<bookmark> bookmarks() const { return mBookmarks; }
+    // the user's bookmarks, then the automatic ones (release points of tilt tracks)
+    QList<bookmark> bookmarks() const;
+    int userBookmarkCount() const { return mBookmarks.size(); }
     void    addBookmark(const bookmark& b);
     void    removeBookmark(int index);
     void    renameBookmark(int index, const QString& name);
