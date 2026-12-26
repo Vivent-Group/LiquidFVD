@@ -17,6 +17,8 @@
 */
 
 #include "trackwidget.h"
+#include <QSettings>
+#include <QSplitter>
 #include "graphwidget.h"
 #include "ui_trackwidget.h"
 #include "optionsmenu.h"
@@ -38,12 +40,54 @@
 
 extern MainWindow* gloParent;
 
+// LiquidFVD: section list and section settings share the panel through a splitter - drag the
+// handle to give either part more room. The split is remembered for all tracks.
+void trackWidget::buildSideSplitter()
+{
+    QVBoxLayout* main = ui->verticalLayout;
+    main->removeWidget(ui->sectionListWidget);
+    main->removeItem(ui->buttonFrame);
+    main->removeWidget(ui->scrollArea);
+
+    QWidget* lower = new QWidget(this);
+    QVBoxLayout* lowerLayout = new QVBoxLayout(lower);
+    lowerLayout->setContentsMargins(0, 0, 0, 0);
+    lowerLayout->setSpacing(main->spacing());
+    lowerLayout->addLayout(ui->buttonFrame);
+    lowerLayout->addWidget(ui->scrollArea, 1);
+
+    // the settings may now take as much height as the user gives them
+    ui->scrollArea->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    ui->scrollArea->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    ui->scrollAreaWidgetContents->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
+    ui->sectionListWidget->setMinimumHeight(60);
+
+    mSideSplitter = new QSplitter(Qt::Vertical, this);
+    mSideSplitter->setChildrenCollapsible(false);
+    mSideSplitter->setHandleWidth(6);
+    mSideSplitter->addWidget(ui->sectionListWidget);
+    mSideSplitter->addWidget(lower);
+    mSideSplitter->setStretchFactor(0, 1);
+    mSideSplitter->setStretchFactor(1, 1);
+    main->addWidget(mSideSplitter);
+
+    QSettings settings("FVD++", "FVD");
+    QByteArray state = settings.value("ui/sideSplitter").toByteArray();
+    if(!state.isEmpty()) mSideSplitter->restoreState(state);
+    else mSideSplitter->setSizes(QList<int>() << 300 << 420);
+    connect(mSideSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+        QSettings s("FVD++", "FVD");
+        s.setValue("ui/sideSplitter", mSideSplitter->saveState());
+    });
+}
+
 trackWidget::trackWidget(QWidget *parent) :
     QWidget(parent),
     ui(new Ui::trackWidget)
 {
     phantomChanges = false;
     ui->setupUi(this);
+    buildSideSplitter();
     buildLaunchFrame();
     buildDriveFrame();
     //track = new trackHandler("blubb", 255);
@@ -77,6 +121,7 @@ trackWidget::trackWidget(QWidget *parent, trackHandler* _track) :
 {
     phantomChanges = false;
     ui->setupUi(this);
+    buildSideSplitter();
     buildLaunchFrame();
     buildDriveFrame();
     inTrack = _track;

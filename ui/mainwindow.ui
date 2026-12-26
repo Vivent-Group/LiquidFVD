@@ -84,16 +84,10 @@
           </property>
           <widget class="QFrame" name="tabFrame">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Minimum" vsizetype="Minimum">
+            <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="maximumSize">
-            <size>
-             <width>320</width>
-             <height>16777215</height>
-            </size>
            </property>
            <property name="frameShape">
             <enum>QFrame::NoFrame</enum>
@@ -118,14 +112,8 @@
              <widget class="QTabWidget" name="tabChooser">
               <property name="minimumSize">
                <size>
-                <width>320</width>
+                <width>260</width>
                 <height>0</height>
-               </size>
-              </property>
-              <property name="maximumSize">
-               <size>
-                <width>320</width>
-                <height>16777214</height>
                </size>
               </property>
               <property name="tabPosition">

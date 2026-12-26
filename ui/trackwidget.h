@@ -42,6 +42,8 @@ class trackWidget : public QWidget
     Q_OBJECT
     
 public:
+    void buildSideSplitter();
+    class QSplitter* mSideSplitter;
     void setAllDriveModes(int mode);   // 0 = drive, 1 = hard fixed speed (FVD++) for every section
     explicit trackWidget(QWidget *parent = NULL);
     explicit trackWidget(QWidget *parent, trackHandler* _track);
