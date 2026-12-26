@@ -113,6 +113,7 @@ private:
     void drawSky();
     void drawTrack(trackHandler* _track, bool toNormalMap = false);
     void drawSimpleSM(trackHandler* _track);
+    void applyTilt(myShader* shader, trackHandler* _track);
     void drawShadowVolumes();
     void drawOcclusion();
     void drawDebug();

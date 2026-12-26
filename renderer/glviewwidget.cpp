@@ -17,6 +17,7 @@
 */
 
 #include "glviewwidget.h"
+#include <climits>
 #include <QApplication>
 #include <cstdio>
 
@@ -163,6 +164,33 @@ void glViewWidget::drawSky()
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+// LiquidFVD: tilt tracks tip in the 3D view with the play head (before the train: level,
+// after it: tipped, so the track that follows connects)
+void glViewWidget::applyTilt(myShader* shader, trackHandler* _track)
+{
+	int count = 0;
+	if(_track) {
+		track* t = _track->trackData;
+		bool atPlayhead = (t == gloParent->curTrack());
+		int now = atPlayhead ? (int)std::floor(gloParent->playheadTime()*F_HZ) : INT_MAX;
+		for(section* sec : t->lSections) {
+			if(count >= 4) break;
+			if(!sec->isTilt() || sec->lNodes.size() <= 10 || std::fabs(sec->fTiltAngle) < 1e-3f) continue;
+			int g0 = t->getNumPoints(sec), g1 = g0 + sec->lNodes.size()-1;
+			float a = now < g0 ? 0.f : (now > g1 ? sec->fTiltAngle : sec->tiltAngleAt(now - g0));
+			glm::mat4 M = sec->tiltMatrix(a);
+			QByteArray f = QString("tiltFrom[%1]").arg(count).toLatin1();
+			QByteArray to = QString("tiltTo[%1]").arg(count).toLatin1();
+			QByteArray m = QString("tiltMatrix[%1]").arg(count).toLatin1();
+			shader->useUniform(f.constData(), (GLuint)g0);
+			shader->useUniform(to.constData(), (GLuint)g1);
+			shader->useUniform(m.constData(), &M);
+			++count;
+		}
+	}
+	shader->useUniform("tiltCount", (GLuint)count);
+}
+
 void glViewWidget::drawTrack(trackHandler *_track, bool toNormalMap)
 {
 	myShader* shader;
@@ -192,6 +220,7 @@ void glViewWidget::drawTrack(trackHandler *_track, bool toNormalMap)
 	shader->useUniform("anchorBase", &anchorBase);
 	shader->useUniform("eyePos", &cameraPos);
 	shader->useUniform("colorMode", (GLuint)curTrackShader);
+	applyTilt(shader, _track);
 
 	shader->useUniform("metalTex", metalTexture->getId());
 	shader->useUniform("skyTex", skyTexture->getId());
@@ -286,6 +315,7 @@ void glViewWidget::drawSimpleSM(trackHandler *_track)
 	simpleSMShader->useUniform("anchorBase", &anchorBase);
 
 	simpleSMShader->useUniform("lightDir", &lightDir);
+	applyTilt(simpleSMShader, _track);
 
 	if(myTrack->drawHeartline != 2)
 	{
@@ -354,6 +384,7 @@ void glViewWidget::drawShadowVolumes()
 	shadowVolumeShader->useUniform("modelMatrix", &ModelMatrix);
 	shadowVolumeShader->useUniform("anchorBase", &anchorBase);
 	shadowVolumeShader->useUniform("uFill", 0.f);
+	applyTilt(shadowVolumeShader, NULL);
 
 	/* RENDER MESHES */
 
@@ -371,6 +402,7 @@ void glViewWidget::drawShadowVolumes()
 			track* myTrack = trackList[i]->trackData;
 			anchorBase = glm::translate(myTrack->startPos) * glm::rotate(TO_RAD(myTrack->startYaw-90.f), glm::vec3(0.f, 1.f, 0.f));
 			shadowVolumeShader->useUniform("anchorBase", &anchorBase);
+			applyTilt(shadowVolumeShader, trackList[i]);
 			if(myTrack->drawHeartline != 2 && myTrack->lSections.size()!=0)
 			{
 				glBindVertexArray(mesh->TrackObject[0]);
@@ -420,6 +452,7 @@ void glViewWidget::drawShadowVolumes()
 	glStencilFunc(GL_ALWAYS, 0x00, 0xff);
 	glStencilOpSeparate(GL_BACK, GL_KEEP, GL_INCR_WRAP, GL_KEEP);
 	glStencilOpSeparate(GL_FRONT, GL_KEEP, GL_DECR_WRAP, GL_KEEP);
+	applyTilt(shadowVolumeShader, NULL);     // shadow volume meshes carry no node
 
 	for(int i = 0; i < trackList.size(); ++i)
 	{
@@ -1355,6 +1388,7 @@ void glViewWidget::initShaders()
 	trackShader->useAttribute(6, "aselected");
 	trackShader->useAttribute(7, "aNormal");
 	trackShader->useAttribute(8, "aUv");
+	trackShader->useAttribute(9, "aNode");
 	trackShader->linkProgram();
 
 	simpleShadowFb = new myFramebuffer(viewPortWidth, viewPortHeight, GL_RED, GL_RED);
@@ -1370,6 +1404,7 @@ void glViewWidget::initShaders()
 #endif
 	simpleSMShader->useAttribute(0, "aPosition");
 	simpleSMShader->setOutput(0, "visibility");
+	simpleSMShader->useAttribute(9, "aNode");
 	simpleSMShader->linkProgram();
 
 	shadowVolumeFb = new myFramebuffer(viewPortWidth, viewPortHeight, GL_RED, GL_RED, true);
@@ -1386,6 +1421,7 @@ void glViewWidget::initShaders()
 #endif
 	shadowVolumeShader->useAttribute(0, "aPosition");
 	shadowVolumeShader->setOutput(0, "visibility");
+	shadowVolumeShader->useAttribute(9, "aNode");
 	shadowVolumeShader->linkProgram();
 
 	normalMapFb = new myFramebuffer(viewPortWidth, viewPortHeight, GL_RGBA16F, GL_RGBA, true);
@@ -1403,6 +1439,7 @@ void glViewWidget::initShaders()
 	normalMapShader->useAttribute(0, "aPosition");
 	normalMapShader->useAttribute(7, "aNormal");
 	normalMapShader->setOutput(0, "normal");
+	normalMapShader->useAttribute(9, "aNode");
 	normalMapShader->linkProgram();
 
 	occlusionFb = new myFramebuffer(viewPortWidth, viewPortHeight, GL_RED, GL_RED);

@@ -431,3 +431,31 @@ float section::getSpeed()
         return fVel;
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// LiquidFVD: tilt track as a rigid piece. Node 10 is the train's middle on the level track; the
+// tipping nodes follow (same schedule as secstraight::updateTilt).
+float section::tiltAngleAt(int k) const
+{
+    if(!isTilt() || std::fabs(fTiltAngle) < 1e-3f) return 0.f;
+    int tip = (int)(fTiltTime*F_HZ + 0.5f);
+    if(tip < 1) tip = 1;
+    if(k <= 10) return 0.f;
+    if(k >= 10 + tip) return fTiltAngle;
+    float u = (float)(k - 10)/tip;
+    return fTiltAngle*(0.5f - 0.5f*std::cos(u*F_PI));
+}
+
+glm::mat4 section::tiltMatrix(float angleDeg) const
+{
+    if(!isTilt() || lNodes.size() <= 10 || std::fabs(angleDeg) < 1e-4f) return glm::mat4(1.f);
+    const mnode& m = lNodes[10];
+    glm::vec3 p = m.vPos;
+    glm::vec3 a = glm::normalize(glm::cross(m.vDir, m.vNorm));   // turns vDir towards vNorm (nose down)
+    float t = angleDeg*F_PI/180.f, c = std::cos(t), s = std::sin(t);
+    glm::mat3 K(0.f, a.z, -a.y,  -a.z, 0.f, a.x,  a.y, -a.x, 0.f);   // column-major cross matrix
+    glm::mat3 R = glm::mat3(1.f) + s*K + (1.f - c)*(K*K);
+    glm::mat4 M(R);
+    M[3] = glm::vec4(p - R*p, 1.f);
+    return M;
+}
