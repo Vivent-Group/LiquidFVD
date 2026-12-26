@@ -17,6 +17,7 @@
 */
 
 #include "mainwindow.h"
+#include <QSplitter>
 #include <QInputDialog>
 #include "ui_mainwindow.h"
 
@@ -95,6 +96,20 @@ MainWindow::MainWindow(QWidget *parent) :
     glView->setMouseTracking(true);
     glView->setFocusPolicy(Qt::StrongFocus);
     ui->splitter->addWidget(glView);
+
+    // LiquidFVD: the side panel can be dragged wider; its width is remembered
+    ui->splitter->setStretchFactor(0, 0);
+    ui->splitter->setStretchFactor(1, 1);
+    ui->splitter->setHandleWidth(6);
+    {
+        QSettings settings("FVD++", "FVD");
+        int sideWidth = settings.value("ui/sidePanelWidth", 330).toInt();
+        ui->splitter->setSizes(QList<int>() << sideWidth << 1600);
+    }
+    connect(ui->splitter, &QSplitter::splitterMoved, this, [this](int, int) {
+        QList<int> sizes = ui->splitter->sizes();
+        if(sizes.size()) { QSettings s("FVD++", "FVD"); s.setValue("ui/sidePanelWidth", sizes.first()); }
+    });
 
     // set up all sub widgets etc
     project = ui->projectTab;
