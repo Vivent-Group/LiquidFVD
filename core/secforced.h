@@ -28,6 +28,7 @@ public:
     ~secforced();
     secforced(track* getParent, mnode* first, float getlength = 10.0);
     virtual int updateSection(int node = 0);
+    int updateSectionInner(int node);
     int updateDistanceSection(int node = 0);
     virtual void saveSection(std::fstream& file);
     virtual void loadSection(std::fstream& file);

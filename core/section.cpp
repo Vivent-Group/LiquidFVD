@@ -17,6 +17,7 @@
 */
 
 #include "section.h"
+#include <QVector>
 #include "exportfuncs.h"
 #include <cmath>
 
@@ -373,7 +374,7 @@ void section::applyDrive(mnode* curNode)
 {
     // curNode still carries the previous node's speed and energy
     float pot = F_G*(parent->potHeight(curNode) + curNode->fTotalLength*parent->fFriction);
-    if(iDriveMode == 1) {
+    if(iDriveMode == 1 || driveResample()) {      // the shape is always built at the set speed
         curNode->fVel = fVel;
         curNode->fEnergy = 0.5f*fVel*fVel + pot;
         return;
@@ -458,4 +459,88 @@ glm::mat4 section::tiltMatrix(float angleDeg) const
     glm::mat4 M(R);
     M[3] = glm::vec4(p - R*p, 1.f);
     return M;
+}
+
+// ---------------------------------------------------------------------------------------------
+// LiquidFVD drive: lNodes hold the shape built at the set speed (FVD++ fixed speed). Run the real
+// train over it: the drive pushes up to the set speed, gravity / friction / air act as usual.
+// Shape and roll per metre stay exactly as designed; speed, timing and forces become real.
+void section::finishDrive()
+{
+    mDriveMap.clear();
+    if(lNodes.size() < 2) { mDriveMap.append(0.f); return; }
+    const auto shape = lNodes;
+    const int n = shape.size();
+    QVector<float> h(n);
+    for(int k = 0; k < n; ++k) h[k] = shape[k].fTotalHeartLength - shape[0].fTotalHeartLength;
+    const float H = h[n-1];
+
+    lNodes.erase(lNodes.begin()+1, lNodes.end());
+    mDriveMap.append(0.f);
+    const float dt = 1.f/F_HZ;
+    float pos = 0.f;
+    int k = 0;
+    const int guard = 3600*(int)F_HZ;
+    while(lNodes.size() < guard) {
+        mnode prev = lNodes.last();
+        float vPrev = prev.fVel;
+        if(vPrev < 0.05f) { qWarning("drive: the train stalls"); break; }
+        float target = pos + vPrev*dt;
+        bool last = target >= H - 1e-6f;
+        if(last) target = H;
+        while(k < n-2 && h[k+1] <= target) ++k;
+        float span = h[k+1] - h[k];
+        float t = span > 1e-9f ? qBound(0.f, (target - h[k])/span, 1.f) : 1.f;
+        const mnode& a = shape[k];
+        const mnode& b = shape[k+1];
+        mnode cur = last ? shape[n-1] : a;
+        if(!last) {
+            cur.vPos = a.vPos*(1.f-t) + b.vPos*t;
+            cur.vDir = glm::normalize(a.vDir*(1.f-t) + b.vDir*t);
+            cur.vLat = glm::normalize(a.vLat*(1.f-t) + b.vLat*t);
+            cur.updateNorm();
+            cur.fRoll = a.fRoll*(1.f-t) + b.fRoll*t;
+            cur.forceNormal = a.forceNormal*(1.f-t) + b.forceNormal*t;
+            cur.forceLateral = a.forceLateral*(1.f-t) + b.forceLateral*t;
+            cur.fRollSpeed = a.fRollSpeed*(1.f-t) + b.fRollSpeed*t;
+        }
+        float vDesign = (last ? shape[n-1].fVel : (a.fVel*(1.f-t) + b.fVel*t));
+        if(vDesign < 0.01f) vDesign = 0.01f;
+
+        cur.fDistFromLast = glm::distance(cur.vPosHeart(parent->fHeart), prev.vPosHeart(parent->fHeart));
+        cur.fTotalLength = prev.fTotalLength + cur.fDistFromLast;
+        cur.fHeartDistFromLast = glm::distance(cur.vPos, prev.vPos);
+        cur.fTotalHeartLength = prev.fTotalHeartLength + cur.fHeartDistFromLast;
+
+        // the real speed
+        float pot = F_G*(parent->potHeight(&cur) + cur.fTotalLength*parent->fFriction);
+        float energy = prev.fEnergy - vPrev*vPrev*vPrev/F_HZ*parent->fResistance;
+        float e = energy - pot;
+        float v = e > 0.f ? std::sqrt(2.f*e) : 0.f;
+        if(v < fVel) v = qMin(fVel, v + fDriveAccel*dt);
+        else if(v > fVel && fDriveBrake > 0.f) v = qMax(fVel, v - fDriveBrake*dt);
+        cur.fVel = v;
+        cur.fEnergy = 0.5f*v*v + pot;
+
+        // forces and rates at the real speed: the curvature part scales with v^2, the per-node
+        // changes with the step length, the roll rate with v (roll per metre stays as designed)
+        float r = v/vDesign;
+        float gN = -cur.vNorm.y, gL = -cur.vLat.y;
+        cur.forceNormal = gN + r*r*(cur.forceNormal - gN);
+        cur.forceLateral = gL + r*r*(cur.forceLateral - gL);
+        cur.fRollSpeed *= r;
+        float stepRatio = (cur.fHeartDistFromLast > 0.f && (a.fHeartDistFromLast > 0.f))
+                ? cur.fHeartDistFromLast/a.fHeartDistFromLast : r;
+        cur.fAngleFromLast = a.fAngleFromLast*stepRatio;
+        cur.fTrackAngleFromLast = a.fTrackAngleFromLast*stepRatio;
+        cur.fDirFromLast = a.fDirFromLast*stepRatio;
+        cur.fPitchFromLast = a.fPitchFromLast*stepRatio;
+        cur.fYawFromLast = a.fYawFromLast*stepRatio;
+
+        lNodes.append(cur);
+        mDriveMap.append(last ? (float)(n-1) : k + t);
+        pos = target;
+        if(last) break;
+    }
+    if(lNodes.size()) length = lNodes.last().fTotalLength - lNodes.first().fTotalLength;
 }

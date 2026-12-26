@@ -28,6 +28,7 @@ public:
     seccurved(track* getParent, mnode* first, float getAngle, float getRadius);
     void changecurve(float newAngle, float newRadius, float newDirection);
     virtual int updateSection(int node = 0);
+    int updateSectionInner(int node);
     virtual void saveSection(std::fstream& file);
     virtual void loadSection(std::fstream& file);
     virtual void legacyLoadSection(std::fstream& file);

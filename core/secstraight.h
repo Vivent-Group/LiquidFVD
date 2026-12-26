@@ -28,6 +28,7 @@ public:
     secstraight(track* getParent, mnode* first, float getlength = 10.0);
     void changelength(float newlength);
     virtual int updateSection(int node = 0);
+    int updateSectionInner(int node);
     virtual void saveSection(std::fstream& file);
     virtual void loadSection(std::fstream& file);
     virtual void legacyLoadSection(std::fstream& file);

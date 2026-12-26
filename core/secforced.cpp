@@ -40,7 +40,7 @@ secforced::secforced(track* getParent, mnode* first, float gettime): section(get
     fVel = 10;
 }
 
-int secforced::updateSection(int node)
+int secforced::updateSectionInner(int node)
 {
     if(rollFunc->lockedFunc() != -1) {
         if(fabs(rollFunc->funcList.last()->symArg) > 0.00001f && rollFunc->funcList.last()->minArgument*F_HZ < node) node = F_HZ*rollFunc->funcList.last()->minArgument-1.5f;
@@ -458,4 +458,17 @@ bool secforced::isLockable(func* _func)
         return false;
     }
     return true;
+}
+
+// LiquidFVD: a fixed speed section in drive mode is built exactly like FVD++ at its set speed
+// (shape and roll do not depend on how fast the train really is), then the train's real speed is
+// run over that shape (section::finishDrive).
+int secforced::updateSection(int node)
+{
+    if(driveResample()) {
+        updateSectionInner(0);
+        finishDrive();
+        return 0;
+    }
+    return updateSectionInner(node);
 }
