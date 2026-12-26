@@ -324,7 +324,7 @@ void secstraight::saveLaunch(std::stringstream& file)  { saveLaunchT(this, &file
 void secstraight::loadLaunch(std::fstream& file)       { loadLaunchT(this, &file); }
 void secstraight::loadLaunch(std::stringstream& file)  { loadLaunchT(this, &file); }
 
-int secstraight::updateSection(int)
+int secstraight::updateSectionInner(int)
 {
     if(isSpeedSection()) return updateLaunch();
     //this->rollFunc->setMaxArgument(fHLength);
@@ -503,4 +503,17 @@ bool secstraight::isLockable(func* _func)
 {
     Q_UNUSED(_func)
     return false;
+}
+
+// LiquidFVD: a fixed speed section in drive mode is built exactly like FVD++ at its set speed
+// (shape and roll do not depend on how fast the train really is), then the train's real speed is
+// run over that shape (section::finishDrive).
+int secstraight::updateSection(int node)
+{
+    if(driveResample()) {
+        updateSectionInner(0);
+        finishDrive();
+        return 0;
+    }
+    return updateSectionInner(node);
 }

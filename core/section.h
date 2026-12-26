@@ -20,6 +20,7 @@
 */
 
 #include <QList>
+#include <QVector>
 #include <QString>
 #include "mnode.h"
 #include "function.h"
@@ -111,6 +112,11 @@ public:
     float fDriveAccel;
     float fDriveBrake;
     void applyDrive(mnode* curNode);
+    // drive mode on a fixed speed section: shape built at the set speed, then re-timed with the
+    // real speed. mDriveMap: per new node, the (fractional) node of the shape it sits on.
+    bool driveResample() const { return iDriveMode == 0 && !bSpeed && !isSpeedSection(); }
+    void finishDrive();
+    QVector<float> mDriveMap;
     bool driveIsDefault() const;
     void saveDrive(std::fstream& file);       // "DRV" record after every section
     void saveDrive(std::stringstream& file);

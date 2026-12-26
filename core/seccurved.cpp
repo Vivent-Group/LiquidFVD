@@ -45,7 +45,7 @@ void seccurved::changecurve(float newAngle, float newRadius, float newDirection)
     updateSection();
 }
 
-int seccurved::updateSection(int)
+int seccurved::updateSectionInner(int)
 {
     length = 0.0;
     int numNodes = 1;
@@ -303,4 +303,27 @@ bool seccurved::isLockable(func* _func)
 {
     Q_UNUSED(_func);
     return false;
+}
+
+// LiquidFVD: a fixed speed section in drive mode is built exactly like FVD++ at its set speed
+// (shape and roll do not depend on how fast the train really is), then the train's real speed is
+// run over that shape (section::finishDrive).
+int seccurved::updateSection(int node)
+{
+    if(driveResample()) {
+        updateSectionInner(0);
+        finishDrive();
+        // angles ridden per node (for the selection colouring) follow the new node times
+        QList<float> legacy = lAngles;
+        lAngles.clear();
+        for(int k = 0; k < mDriveMap.size(); ++k) {
+            float f = mDriveMap[k];
+            int a = qBound(0, (int)f, legacy.size()-1), b = qMin(a+1, legacy.size()-1);
+            float t = f - a;
+            lAngles.append(legacy.isEmpty() ? 0.f : legacy[a]*(1.f-t) + legacy[b]*t);
+        }
+        lAngles.append(lAngles.isEmpty() ? 0.f : lAngles.last());
+        return 0;
+    }
+    return updateSectionInner(node);
 }
