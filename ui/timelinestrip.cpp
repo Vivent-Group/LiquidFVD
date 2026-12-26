@@ -384,6 +384,39 @@ void waveView::paintEvent(QPaintEvent*)
         p.drawText(QRect(plotArea.left(), 0, plotArea.width(), h), Qt::AlignCenter, tr("No music loaded - use ♪ to add a song (WAV, MP3, FLAC, M4A)"));
     }
 
+    // elements: where the train's front enters each section (tilt track: the release)
+    {
+        track* t = g->selTrack->trackData;
+        p.setFont(tagFont(font()));
+        QFontMetrics efm(p.font());
+        QColor line = dark ? QColor(150, 150, 160) : QColor(120, 120, 130);
+        QColor tag  = dark ? QColor(70, 70, 78) : QColor(150, 150, 160);
+        for(int i = 1; i < t->lSections.size(); ++i) {
+            double te = t->frontEntryTime(i);
+            int x = pixelAtTime(te);
+            if(x < -200 || x > w + 5) continue;
+            p.setPen(QPen(line, 1, Qt::DashLine));
+            p.drawLine(x, 0, x, h);
+            section* sec = t->lSections[i];
+            QString label = sec->sName.isEmpty() ? QString("%1").arg(i) : QString("%1 %2").arg(i).arg(sec->sName);
+            QRect r(x+2, h - efm.height() - 4, textWidth(efm, label)+10, efm.height()+3);
+            drawTag(p, r, tag, label);
+        }
+        for(int i = 0; i < t->lSections.size(); ++i) {
+            section* sec = t->lSections[i];
+            if(!sec->tiltReady()) continue;
+            int x = pixelAtTime((t->getNumPoints(sec) + sec->iReleaseNode)/F_HZ);
+            if(x < -200 || x > w + 5) continue;
+            QColor c(214, 60, 160);
+            p.setPen(QPen(c, 2));
+            p.drawLine(x, 0, x, h);
+            QString label = tr("Release");
+            QRect r(x+2, h - efm.height() - 4, textWidth(efm, label)+10, efm.height()+3);
+            drawTag(p, r, c, label);
+        }
+        p.setFont(font());
+    }
+
     // bookmarks
     QList<bookmark> marks = media->bookmarks();
     p.setFont(tagFont(font()));

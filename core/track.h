@@ -78,6 +78,9 @@ public:
     QString legacyLoadTrack(std::fstream& file, trackWidget* _widget);
     mnode* getPoint(int index);
     int getIndexFromDist(float dist);
+    // LiquidFVD: ride time at which the train's FRONT reaches section i (the music timeline
+    // goes by the front, the physics by the middle). After a tilt track: not before the release.
+    double frontEntryTime(int sectionIndex);
     int getNumPoints(section* until = NULL);
     int getSectionNumber(section* _section);
 

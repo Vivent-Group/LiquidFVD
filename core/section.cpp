@@ -58,11 +58,7 @@ section::section(track* getParent, enum secType _type, mnode* first)
 
 section::~section()
 {
-    while(lNodes.size() > 2)
-    {
-		//delete lNodes.at(1);
-        lNodes.removeAt(1);
-    }
+    if(lNodes.size() > 2) lNodes.erase(lNodes.begin()+1, lNodes.end()-1);   // one step, not O(n^2)
     if(rollFunc) {
         delete rollFunc;
     }

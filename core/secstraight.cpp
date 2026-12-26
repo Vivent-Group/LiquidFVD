@@ -71,9 +71,7 @@ float secstraight::launchDuration()
 // and air resistance only. The half behind the train's middle is only geometry (a few ms).
 int secstraight::updateTilt()
 {
-    while(lNodes.size() > 1) {
-        lNodes.removeAt(1);
-    }
+    if(lNodes.size() > 1) lNodes.erase(lNodes.begin()+1, lNodes.end());   // one step, not O(n^2)
     lNodes[0].updateNorm();
     float L = getMaxArgument();
     if(!(L > 0.02f)) L = 0.02f;
@@ -191,9 +189,7 @@ int secstraight::updateTilt()
 int secstraight::updateLaunch()
 {
     if(isTilt()) return updateTilt();
-    while(lNodes.size() > 1) {
-        lNodes.removeAt(1);
-    }
+    if(lNodes.size() > 1) lNodes.erase(lNodes.begin()+1, lNodes.end());   // one step, not O(n^2)
     lNodes[0].updateNorm();
 
     if(isLaunch() && bFromZero) {
@@ -331,9 +327,7 @@ int secstraight::updateSection(int)
     this->length = 0;
     fHLength = getMaxArgument();
 
-    while(lNodes.size() > 1) {
-        lNodes.removeAt(1);
-    }
+    if(lNodes.size() > 1) lNodes.erase(lNodes.begin()+1, lNodes.end());   // one step, not O(n^2)
 
 	lNodes[0].updateNorm();
 
