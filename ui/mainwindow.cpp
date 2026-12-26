@@ -212,8 +212,9 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(a, &QAction::triggered, this, [this]() {
         bool ok = false;
         double v = QInputDialog::getDouble(this, tr("POV Seat Position"),
-            tr("Camera ahead of the train's middle (the computed point), in metres.\n"
-               "E.g. half the train length for the front row; 0 = middle."),
+            tr("The camera rides in the front car (half the train length ahead of the middle,\n"
+               "see Track Properties > Train length). Extra metres from there:\n"
+               "0 = front car, negative = further back (e.g. minus half the train length = middle)."),
             projectMedia::instance()->povForward(), -50., 50., 2, &ok);
         if(!ok) return;
         projectMedia::instance()->setPovForward(v);

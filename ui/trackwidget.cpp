@@ -517,13 +517,10 @@ void trackWidget::buildLaunchFrame()
     mSequenceTime->setRange(0., 600.);
     mSequenceTime->setSingleStep(1.);
     mSequenceTime->setSuffix(" s");
-    mSequenceTime->setSpecialValueText(tr("off"));
     mSequenceTime->setKeyboardTracking(false);
-    mSequenceTime->setToolTip(tr("Time from driving onto the tilt track until the release (e.g. 40 s).\n"
-                                 "The train drives in, brakes to a stop with its middle at the track's middle,\n"
-                                 "waits, tips and is held - the waiting fills up the sequence time.\n"
-                                 "off = no waiting: entry + tilt time + hold time."));
-    form->addRow(tr("Sequence time"), mSequenceTime);
+    mSequenceTime->setToolTip(tr("How long the train waits level after it has stopped, before the track tips.\n"
+                                 "The whole sequence (entry to release) is shown below."));
+    form->addRow(tr("Wait time"), mSequenceTime);
     form->addRow(tr("Tilt time"), mTiltTime);
     form->addRow(tr("Hold time"), mLaunchHold);
     form->addRow(QString(), mLaunchFromZero);
@@ -568,7 +565,7 @@ void trackWidget::setupLaunchFrame()
     mLaunchHold->setValue(sec->fHoldTime);
     mTiltAngle->setValue(sec->fTiltAngle);
     mTiltTime->setValue(sec->fTiltTime);
-    mSequenceTime->setValue(sec->fSequenceTime);
+    mSequenceTime->setValue(sec->fWaitTime);
     {
         bool tilt = sec->isTilt();
         QFormLayout* form = mLaunchFrame->findChild<QFormLayout*>();
@@ -603,17 +600,14 @@ void trackWidget::updateLaunchInfo()
         float tRelease = sec->iReleaseNode/F_HZ;
         float vIn = sec->lNodes.size() ? sec->lNodes[0].fVel : 0.f;
         mLaunchInfo->setStyleSheet(QString());
-        QString text = tr("Drives in at %1 %2 and stops after %3 s with its middle at the track's middle, "
-                          "waits %4 s, tips %5%6 in %7 s, held %8 s: released %9 s after entry. "
+        QString text = tr("Whole sequence: %9 s from entry to release. "
+                          "Drives in at %1 %2 and stops after %3 s with its middle at the track's middle, "
+                          "waits %4 s, tips %5%6 in %7 s, held %8 s. "
                           "Rolls from 0 and leaves at %10 %2 after %11 s.")
                        .arg(vIn*f, 0, 'f', 1).arg(unit).arg(tEntry, 0, 'f', 1).arg(tWait, 0, 'f', 1)
                        .arg(sec->fTiltAngle, 0, 'f', 0).arg(QChar(0x00b0)).arg(sec->fTiltTime, 0, 'f', 1)
                        .arg(sec->fHoldTime, 0, 'f', 1).arg(tRelease, 0, 'f', 1)
                        .arg(vEnd*f, 0, 'f', 1).arg(qMax(0.f, tRoll), 0, 'f', 2);
-        if(sec->fSequenceTime > 0.f && tRelease > sec->fSequenceTime + 0.05f) {
-            mLaunchInfo->setStyleSheet("color: #e8a33d;");
-            text += " " + tr("Sequence time too short: entry + tilt time + hold time already take %1 s.").arg(tRelease, 0, 'f', 1);
-        }
         mLaunchInfo->setText(text);
         if(vEnd < 0.01f && sec->lNodes.size() > 1) {
             mLaunchInfo->setStyleSheet("color: #e8a33d;");
@@ -661,7 +655,7 @@ void trackWidget::launchParamsChanged()
     if(sec->isTilt()) {
         sec->fTiltAngle = mTiltAngle->value();
         sec->fTiltTime = mTiltTime->value();
-        sec->fSequenceTime = mSequenceTime->value();
+        sec->fWaitTime = mSequenceTime->value();
     }
     float len = mLaunchLength->value()/gloParent->mOptions->getLengthFactor();
     if(std::fabs(len - sec->rollFunc->getMaxArgument()) > 1e-4f) sec->rollFunc->setMaxArgument(len);

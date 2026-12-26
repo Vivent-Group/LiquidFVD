@@ -48,7 +48,8 @@ section::section(track* getParent, enum secType _type, mnode* first)
     fTiltAngle = 90.f;
     fTiltTime = 3.f;
     iReleaseNode = 0;
-    fSequenceTime = 0.f;
+    fWaitTime = 0.f;
+    fLegacySequence = 0.f;
     iMiddleNode = 0;
     iTipStart = 0;
     iDriveMode = 0;
