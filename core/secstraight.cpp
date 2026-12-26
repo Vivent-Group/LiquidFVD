@@ -80,6 +80,7 @@ int secstraight::updateTilt()
     fHoldTime = qMax(0.f, fHoldTime);
     fTiltTime = qMax(0.f, fTiltTime);
     fTiltAngle = qBound(-180.f, fTiltAngle, 180.f);
+    fSequenceTime = qMax(0.f, fSequenceTime);
     fHLength = L;
 
     float diff = lNodes[0].fRollSpeed;
@@ -111,11 +112,33 @@ int secstraight::updateTilt()
         Q_UNUSED(sTotal)
     };
 
-    // 1) behind the train's middle: geometry only
-    lNodes[0].fVel = 0.f;
-    lNodes[0].fEnergy = F_G*(parent->potHeight(&lNodes[0]) + lNodes[0].fTotalLength*parent->fFriction);
-    const int geoSteps = 10;
-    for(int k = 1; k <= geoSteps; ++k) advance(0.5f*L/geoSteps, 0.f, 0.f);
+    // 1) the train drives in at the speed it arrives with and the brakes stop it evenly so that
+    //    its middle stands at the middle of the level track (slow arrivals are pushed in by tyres)
+    {
+        float v0 = qMax(lNodes[0].fVel, 1.f);
+        float T = L/v0;                                   // s = v0*T/2 = L/2
+        int N = qMax(1, (int)(T*F_HZ + 0.5f));
+        T = N/F_HZ;
+        float vIn = L/T;
+        float sPrev = 0.f;
+        for(int k = 1; k <= N; ++k) {
+            float t = k/F_HZ;
+            float sk = vIn*(t - t*t/(2.f*T));
+            float vk = vIn*(1.f - t/T);
+            if(k == N) { sk = 0.5f*L; vk = 0.f; }
+            advance(sk - sPrev, vk, sk);
+            sPrev = sk;
+        }
+    }
+    iMiddleNode = lNodes.size()-1;
+    // 1b) waits level until the sequence time is used up (entry + wait + tipping + hold)
+    {
+        float entry = iMiddleNode/F_HZ;
+        float wait = fSequenceTime > 0.f ? fSequenceTime - entry - fTiltTime - fHoldTime : 0.f;
+        int waitNodes = (int)(qMax(0.f, wait)*F_HZ + 0.5f);
+        for(int k = 0; k < waitNodes; ++k) advance(0.f, 0.f, 0.f);
+    }
+    iTipStart = lNodes.size()-1;
     // 2) the track tips over around the train's middle - the train stands, only its attitude turns
     int tipNodes = (int)(fTiltTime*F_HZ + 0.5f);
     if(std::fabs(fTiltAngle) > 1e-3f) {
@@ -261,7 +284,7 @@ int secstraight::updateLaunch()
 
 template<class S> static void saveLaunchT(section* s, S* file)
 {
-    int version = 3;
+    int version = 4;
     writeBytes(file, (const char*)&version, sizeof(int));
     writeBytes(file, (const char*)&s->iLaunch, sizeof(int));
     writeBytes(file, (const char*)&s->fAccel, sizeof(float));
@@ -269,6 +292,7 @@ template<class S> static void saveLaunchT(section* s, S* file)
     writeBytes(file, (const char*)&s->fHoldTime, sizeof(float));
     writeBytes(file, (const char*)&s->fTiltAngle, sizeof(float));
     writeBytes(file, (const char*)&s->fTiltTime, sizeof(float));
+    writeBytes(file, (const char*)&s->fSequenceTime, sizeof(float));
 }
 
 template<class S> static void loadLaunchT(section* s, S* file)
@@ -286,6 +310,8 @@ template<class S> static void loadLaunchT(section* s, S* file)
     }
     if(!(s->fTiltAngle >= -180.f && s->fTiltAngle <= 180.f)) s->fTiltAngle = 0.f;
     if(!(s->fTiltTime >= 0.f && s->fTiltTime < 600.f)) s->fTiltTime = 3.f;
+    s->fSequenceTime = version >= 4 ? readFloat(file) : 0.f;
+    if(!(s->fSequenceTime >= 0.f && s->fSequenceTime < 3600.f)) s->fSequenceTime = 0.f;
     if(s->iLaunch < 0 || s->iLaunch > 3) s->iLaunch = 0;
     if(!(s->fHoldTime >= 0.f && s->fHoldTime < 3600.f)) s->fHoldTime = 0.f;
     if(!(s->fAccel > 0.01f && s->fAccel < 1000.f)) s->fAccel = 1.2f*F_G;

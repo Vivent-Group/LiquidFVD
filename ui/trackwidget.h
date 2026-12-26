@@ -175,6 +175,7 @@ private:
     QDoubleSpinBox* mLaunchHold;
     QDoubleSpinBox* mTiltAngle;
     QDoubleSpinBox* mTiltTime;
+    QDoubleSpinBox* mSequenceTime;
     // drive settings of fixed-speed sections
     void buildDriveFrame();
     void setupDriveFrame();

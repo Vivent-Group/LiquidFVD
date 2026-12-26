@@ -502,6 +502,18 @@ void trackWidget::buildLaunchFrame()
     mTiltTime->setKeyboardTracking(false);
     mTiltTime->setToolTip(tr("How long the tipping takes (smooth start and stop)."));
     form->addRow(tr("Tilt angle"), mTiltAngle);
+    mSequenceTime = new QDoubleSpinBox(mLaunchFrame);
+    mSequenceTime->setDecimals(1);
+    mSequenceTime->setRange(0., 600.);
+    mSequenceTime->setSingleStep(1.);
+    mSequenceTime->setSuffix(" s");
+    mSequenceTime->setSpecialValueText(tr("off"));
+    mSequenceTime->setKeyboardTracking(false);
+    mSequenceTime->setToolTip(tr("Time from driving onto the tilt track until the release (e.g. 40 s).\n"
+                                 "The train drives in, brakes to a stop with its middle at the track's middle,\n"
+                                 "waits, tips and is held - the waiting fills up the sequence time.\n"
+                                 "off = no waiting: entry + tilt time + hold time."));
+    form->addRow(tr("Sequence time"), mSequenceTime);
     form->addRow(tr("Tilt time"), mTiltTime);
     form->addRow(tr("Hold time"), mLaunchHold);
     form->addRow(QString(), mLaunchFromZero);
@@ -524,6 +536,7 @@ void trackWidget::buildLaunchFrame()
     connect(mLaunchHold, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
     connect(mTiltAngle, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
     connect(mTiltTime, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
+    connect(mSequenceTime, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double){ launchParamsChanged(); });
     connect(mLaunchFromZero, &QCheckBox::toggled, [this](bool){ launchParamsChanged(); });
 }
 
@@ -545,6 +558,7 @@ void trackWidget::setupLaunchFrame()
     mLaunchHold->setValue(sec->fHoldTime);
     mTiltAngle->setValue(sec->fTiltAngle);
     mTiltTime->setValue(sec->fTiltTime);
+    mSequenceTime->setValue(sec->fSequenceTime);
     {
         bool tilt = sec->isTilt();
         QFormLayout* form = mLaunchFrame->findChild<QFormLayout*>();
@@ -553,7 +567,7 @@ void trackWidget::setupLaunchFrame()
             wdg->setVisible(!tilt);
             if(form->labelForField(wdg)) form->labelForField(wdg)->setVisible(!tilt);
         }
-        QWidget* tiltWidgets[] = { mLaunchHold, mTiltAngle, mTiltTime };
+        QWidget* tiltWidgets[] = { mLaunchHold, mTiltAngle, mTiltTime, mSequenceTime };
         for(QWidget* wdg : tiltWidgets) {
             wdg->setVisible(tilt);
             if(form->labelForField(wdg)) form->labelForField(wdg)->setVisible(tilt);
@@ -574,13 +588,23 @@ void trackWidget::updateLaunchInfo()
         QString unit = gloParent->mOptions->getSpeedString().trimmed();
         float vEnd = sec->lNodes.size() ? sec->lNodes.last().fVel : 0.f;
         float tRoll = (sec->lNodes.size() - 1 - sec->iReleaseNode)/F_HZ;
-        float tRelease = (sec->iReleaseNode - 10)/F_HZ;
+        float tEntry = sec->iMiddleNode/F_HZ;
+        float tWait = (sec->iTipStart - sec->iMiddleNode)/F_HZ;
+        float tRelease = sec->iReleaseNode/F_HZ;
+        float vIn = sec->lNodes.size() ? sec->lNodes[0].fVel : 0.f;
         mLaunchInfo->setStyleSheet(QString());
-        mLaunchInfo->setText(tr("Train's middle at the middle of the tilt track. Tips %1%2 in %3 s, "
-                                "held %4 s, released after %5 s, then rolls from 0: leaves at %6 %7 after %8 s.")
-                             .arg(sec->fTiltAngle, 0, 'f', 0).arg(QChar(0x00b0)).arg(sec->fTiltTime, 0, 'f', 1)
-                             .arg(sec->fHoldTime, 0, 'f', 1).arg(qMax(0.f, tRelease), 0, 'f', 1)
-                             .arg(vEnd*f, 0, 'f', 1).arg(unit).arg(qMax(0.f, tRoll), 0, 'f', 2));
+        QString text = tr("Drives in at %1 %2 and stops after %3 s with its middle at the track's middle, "
+                          "waits %4 s, tips %5%6 in %7 s, held %8 s: released %9 s after entry. "
+                          "Rolls from 0 and leaves at %10 %2 after %11 s.")
+                       .arg(vIn*f, 0, 'f', 1).arg(unit).arg(tEntry, 0, 'f', 1).arg(tWait, 0, 'f', 1)
+                       .arg(sec->fTiltAngle, 0, 'f', 0).arg(QChar(0x00b0)).arg(sec->fTiltTime, 0, 'f', 1)
+                       .arg(sec->fHoldTime, 0, 'f', 1).arg(tRelease, 0, 'f', 1)
+                       .arg(vEnd*f, 0, 'f', 1).arg(qMax(0.f, tRoll), 0, 'f', 2);
+        if(sec->fSequenceTime > 0.f && tRelease > sec->fSequenceTime + 0.05f) {
+            mLaunchInfo->setStyleSheet("color: #e8a33d;");
+            text += " " + tr("Sequence time too short: entry + tilt time + hold time already take %1 s.").arg(tRelease, 0, 'f', 1);
+        }
+        mLaunchInfo->setText(text);
         if(vEnd < 0.01f && sec->lNodes.size() > 1) {
             mLaunchInfo->setStyleSheet("color: #e8a33d;");
             mLaunchInfo->setText(tr("The train does not roll after the tipping: increase the tilt angle."));
@@ -627,6 +651,7 @@ void trackWidget::launchParamsChanged()
     if(sec->isTilt()) {
         sec->fTiltAngle = mTiltAngle->value();
         sec->fTiltTime = mTiltTime->value();
+        sec->fSequenceTime = mSequenceTime->value();
     }
     float len = mLaunchLength->value()/gloParent->mOptions->getLengthFactor();
     if(std::fabs(len - sec->rollFunc->getMaxArgument()) > 1e-4f) sec->rollFunc->setMaxArgument(len);
