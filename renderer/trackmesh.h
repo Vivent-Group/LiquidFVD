@@ -100,6 +100,11 @@ public:
 
     QList<int> posList;
     QList<int> secList;
+    // LiquidFVD tilt tracks: per ring a radius scale (0 = collapsed hinge ring) and the node the
+    // ring belongs to (decides whether the shader tips it with the tilt track)
+    QList<float> ringScale;
+    QList<int> ringNode;
+    bool hasTilt() const;
 
     GLuint TrackBuffer[7], TrackObject[5], TrackIndices[5];
     GLuint HeartBuffer[5], HeartObject[5], HeartIndices[5];

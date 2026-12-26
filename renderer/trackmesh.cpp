@@ -158,7 +158,7 @@ int trackMesh::createPipes(QVector<tracknode_t> &list, QList<pipeoption_t> &opti
 			curNode = &curSection->lNodes[0];
             nextNorm = -curNode->vDirHeart(-options[p].offset.y);
             nextPos = curNode->vRelPos(options[p].offset.y, options[p].offset.x);
-            nextNode = 0;
+            nextNode = -1;
             appendTrackNode(list, 0, curNode->fTotalLength);
         }
     }
@@ -176,11 +176,13 @@ int trackMesh::createPipes(QVector<tracknode_t> &list, QList<pipeoption_t> &opti
                 j = posList[pos];
                 curSection = trackData->lSections[secList[pos]];
 				curNode = &curSection->lNodes[j];
+                const bool hinge = ringScale.size() == posList.size();
+                const float sc = hinge ? ringScale[pos] : 1.f;
 
                 nextNorm = -(float)(options[p].radius.y*cos(angle*F_PI/180))*curNode->vNorm+(float)(options[p].radius.x*sin(angle*F_PI/180))*curNode->vLatHeart(-options[p].offset.y);
 
-                nextPos = curNode->vRelPos(options[p].offset.y, options[p].offset.x)+nextNorm;
-                nextNode = trackData->getNumPoints(curSection) + j;
+                nextPos = curNode->vRelPos(options[p].offset.y, options[p].offset.x)+sc*nextNorm;
+                nextNode = hinge ? ringNode[pos] : trackData->getNumPoints(curSection) + j;
                 if(options[p].smooth)
                 {
                     nextNorm = glm::normalize(nextNorm);
@@ -207,7 +209,7 @@ int trackMesh::createPipes(QVector<tracknode_t> &list, QList<pipeoption_t> &opti
 
             nextNorm = curNode->vDirHeart(-options[p].offset.y);
             nextPos = curNode->vRelPos(options[p].offset.y, options[p].offset.x);
-            nextNode = trackData->getNumPoints(curSection) + j;
+            nextNode = ringNode.size() == posList.size() ? ringNode.last() : trackData->getNumPoints(curSection) + j;
             appendTrackNode(list, 0, curNode->fTotalLength);
         }
     }
@@ -1153,6 +1155,35 @@ void trackMesh::buildMeshes(int fromNode)
     railShadowSize = 0;
 
     if(fromNode < 0) fromNode = 0;
+
+    // LiquidFVD tilt tracks: the piece is built level (as before tipping) and the shaders tip it
+    // about the train's middle by the angle at the play head. Build from the level poses and
+    // put the real poses back afterwards.
+    struct TiltLevelGuard {
+        QList<QPair<mnode*, mnode> > saved;
+        ~TiltLevelGuard() { for(auto& s : saved) *s.first = s.second; }
+    } tiltGuard;
+    ringScale.clear();
+    ringNode.clear();
+    if(hasTilt()) {
+        fromNode = 0;    // rings are inserted around tilt tracks: always build the whole track
+        for(section* sec : trackData->lSections) {
+            if(!sec->isTilt() || sec->lNodes.size() <= 10) continue;
+            for(int k = 0; k < sec->lNodes.size(); ++k) {
+                float a = sec->tiltAngleAt(k);
+                if(std::fabs(a) < 1e-4f) continue;
+                mnode* n = &sec->lNodes[k];
+                tiltGuard.saved.append(qMakePair(n, *n));
+                glm::mat4 inv = sec->tiltMatrix(-a);
+                glm::mat3 r(inv);
+                n->vPos = glm::vec3(inv*glm::vec4(n->vPos, 1.f));
+                n->vDir = r*n->vDir;
+                n->vLat = r*n->vLat;
+                n->vNorm = r*n->vNorm;
+            }
+        }
+    }
+
     int fromSection, fromSecI = fromNode;
 
     for(fromSection = 0; fromSection < trackData->lSections.size(); ++fromSection)
@@ -1316,6 +1347,7 @@ void trackMesh::buildMeshes(int fromNode)
                 glm::vec3 P1 = curSection->supList[j];
                 glm::vec3 P2 = curSection->supList[j+1];
 
+                nextNode = -1000000;        // supports stand still (never tipped with a tilt track)
                 createSupport(rendersupports, 12, 0.2f, 0.2f, P1, P2, true);
                 supportsSize += 1;
 
@@ -1324,6 +1356,48 @@ void trackMesh::buildMeshes(int fromNode)
                 //appendMeshNode(supports);
             }
             j = 0;
+        }
+
+        // hinge rings around tilt tracks: full static, collapsed static, collapsed tipping, full
+        // tipping - the stretched tube between a static and a tipping ring has no thickness
+        if(hasTilt()) {
+            for(int k = 0; k < posList.size(); ++k) {
+                ringScale.append(1.f);
+                ringNode.append(trackData->getNumPoints(trackData->lSections[secList[k]]) + posList[k]);
+            }
+            // rings of the neighbours that share the first / last node stay put
+            for(int k = 0; k < posList.size(); ++k) {
+                for(int ti = 0; ti < trackData->lSections.size(); ++ti) {
+                    section* sec = trackData->lSections[ti];
+                    if(!sec->isTilt() || secList[k] == ti) continue;
+                    int g0 = trackData->getNumPoints(sec), g1 = g0 + sec->lNodes.size()-1;
+                    if(ringNode[k] >= g0 && ringNode[k] <= g1) ringNode[k] = secList[k] < ti ? g0-1 : g1+1;
+                }
+            }
+            for(int ti = 0; ti < trackData->lSections.size(); ++ti) {
+                section* sec = trackData->lSections[ti];
+                if(!sec->isTilt() || sec->lNodes.size() <= 10) continue;
+                int g0 = trackData->getNumPoints(sec), last = sec->lNodes.size()-1, g1 = g0 + last;
+                int a = 0;
+                while(a < posList.size() && secList[a] < ti) ++a;
+                auto ins = [&](int at, int sIdx, int j, float scale, int node) {
+                    posList.insert(at, j); secList.insert(at, sIdx);
+                    ringScale.insert(at, scale); ringNode.insert(at, node);
+                };
+                // start: ring a is the first ring of the tilt track
+                ins(a++, ti, 0, 1.f, g0-1);
+                ins(a++, ti, 0, 0.f, g0-1);
+                ins(a++, ti, 0, 0.f, g0);
+                ins(a++, ti, 0, 1.f, g0);
+                int b = a;
+                while(b < posList.size() && secList[b] == ti) ++b;    // b = first ring after the tilt track
+                if(b == a || posList[b-1] != last) ins(b++, ti, last, 1.f, g1);
+                ins(b++, ti, last, 0.f, g1);
+                if(ti+1 < trackData->lSections.size()) {
+                    ins(b++, ti+1, 0, 0.f, g1+1);
+                    ins(b++, ti+1, 0, 1.f, g1+1);
+                }
+            }
         }
 
         int jSize = posList.size();
@@ -1350,7 +1424,11 @@ void trackMesh::buildMeshes(int fromNode)
 
             nextPos = curNode->vPos;
             nextNode = trackData->getNumPoints(curSection) + j;
-            if(nodeList.isEmpty() || (nodeList.size() && nodeList.last() != nextNode)) nodeList.append(nextNode);
+            if(ringNode.size() == jSize) {
+                nextNode = ringNode[i];
+                nodeList.append(nextNode);      // one entry per ring, hinge rings included
+            }
+            else if(nodeList.isEmpty() || (nodeList.size() && nodeList.last() != nextNode)) nodeList.append(nextNode);
             if(!heartline.size() || nextNode != heartline.last().node) appendMeshNode(heartline);
         }
 
@@ -3428,6 +3506,8 @@ void trackMesh::updateVertexArrays()
     glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(11*sizeof(float)));
     glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(12*sizeof(float)));
     glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(13*sizeof(float)));
+    glVertexAttribIPointer(9, 1, GL_INT, 15*sizeof(float), (void*)(14*sizeof(float)));   // node (tilt tracks)
+    glEnableVertexAttribArray(9);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);
@@ -3455,6 +3535,8 @@ void trackMesh::updateVertexArrays()
     glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(11*sizeof(float)));
     glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(12*sizeof(float)));
     glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(13*sizeof(float)));
+    glVertexAttribIPointer(9, 1, GL_INT, 15*sizeof(float), (void*)(14*sizeof(float)));   // node (tilt tracks)
+    glEnableVertexAttribArray(9);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);
@@ -3479,6 +3561,8 @@ void trackMesh::updateVertexArrays()
     glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(11*sizeof(float)));
     glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(12*sizeof(float)));
     glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, 15*sizeof(float), (void*)(13*sizeof(float)));
+    glVertexAttribIPointer(9, 1, GL_INT, 15*sizeof(float), (void*)(14*sizeof(float)));   // node (tilt tracks)
+    glEnableVertexAttribArray(9);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);
@@ -3676,4 +3760,10 @@ void trackMesh::createIndices()
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, shadowIndices.size()*sizeof(int), shadowIndices.data(), GL_STATIC_DRAW);
         glBindVertexArray(0);
     }*/
+}
+
+bool trackMesh::hasTilt() const
+{
+    for(section* sec : trackData->lSections) if(sec->isTilt() && sec->lNodes.size() > 10 && std::fabs(sec->fTiltAngle) > 1e-3f) return true;
+    return false;
 }

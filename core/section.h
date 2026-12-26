@@ -95,6 +95,8 @@ public:
     float fTiltAngle;   // tilt: how far the track tips over, deg (+ = nose down, - = nose up)
     float fTiltTime;    // tilt: seconds the tipping takes
     int iReleaseNode;   // tilt: local node where the brake lets go (computed)
+    float tiltAngleAt(int localNode) const;       // tilt: how far the track has tipped at this node, deg
+    glm::mat4 tiltMatrix(float angleDeg) const;   // tilt: turns the level track piece about the train's middle
     bool isSpeedSection() const { return iLaunch != 0; }
 
     // Fixed speed as a drive (LiquidFVD): below fVel the drive pushes with up to fDriveAccel (m/s^2),
