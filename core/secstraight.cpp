@@ -78,7 +78,7 @@ int secstraight::updateTilt()
     fHoldTime = qMax(0.f, fHoldTime);
     fTiltTime = qMax(0.f, fTiltTime);
     fTiltAngle = qBound(-180.f, fTiltAngle, 180.f);
-    fSequenceTime = qMax(0.f, fSequenceTime);
+    fWaitTime = qMax(0.f, fWaitTime);
     fHLength = L;
 
     float diff = lNodes[0].fRollSpeed;
@@ -129,10 +129,14 @@ int secstraight::updateTilt()
         }
     }
     iMiddleNode = lNodes.size()-1;
-    // 1b) waits level until the sequence time is used up (entry + wait + tipping + hold)
+    // 1b) waits level for the wait time before the tipping starts
     {
         float entry = iMiddleNode/F_HZ;
-        float wait = fSequenceTime > 0.f ? fSequenceTime - entry - fTiltTime - fHoldTime : 0.f;
+        if(fLegacySequence > 0.f) {        // older files gave the whole sequence: keep their timing
+            fWaitTime = qMax(0.f, fLegacySequence - entry - fTiltTime - fHoldTime);
+            fLegacySequence = 0.f;
+        }
+        float wait = fWaitTime;
         int waitNodes = (int)(qMax(0.f, wait)*F_HZ + 0.5f);
         for(int k = 0; k < waitNodes; ++k) advance(0.f, 0.f, 0.f);
     }
@@ -280,7 +284,7 @@ int secstraight::updateLaunch()
 
 template<class S> static void saveLaunchT(section* s, S* file)
 {
-    int version = 4;
+    int version = 5;
     writeBytes(file, (const char*)&version, sizeof(int));
     writeBytes(file, (const char*)&s->iLaunch, sizeof(int));
     writeBytes(file, (const char*)&s->fAccel, sizeof(float));
@@ -288,7 +292,7 @@ template<class S> static void saveLaunchT(section* s, S* file)
     writeBytes(file, (const char*)&s->fHoldTime, sizeof(float));
     writeBytes(file, (const char*)&s->fTiltAngle, sizeof(float));
     writeBytes(file, (const char*)&s->fTiltTime, sizeof(float));
-    writeBytes(file, (const char*)&s->fSequenceTime, sizeof(float));
+    writeBytes(file, (const char*)&s->fWaitTime, sizeof(float));      // v5: wait time (v4: sequence time)
 }
 
 template<class S> static void loadLaunchT(section* s, S* file)
@@ -306,8 +310,10 @@ template<class S> static void loadLaunchT(section* s, S* file)
     }
     if(!(s->fTiltAngle >= -180.f && s->fTiltAngle <= 180.f)) s->fTiltAngle = 0.f;
     if(!(s->fTiltTime >= 0.f && s->fTiltTime < 600.f)) s->fTiltTime = 3.f;
-    s->fSequenceTime = version >= 4 ? readFloat(file) : 0.f;
-    if(!(s->fSequenceTime >= 0.f && s->fSequenceTime < 3600.f)) s->fSequenceTime = 0.f;
+    float t = version >= 4 ? readFloat(file) : 0.f;
+    if(!(t >= 0.f && t < 3600.f)) t = 0.f;
+    if(version >= 5) { s->fWaitTime = t; s->fLegacySequence = 0.f; }
+    else { s->fWaitTime = 0.f; s->fLegacySequence = t; }
     if(s->iLaunch < 0 || s->iLaunch > 3) s->iLaunch = 0;
     if(!(s->fHoldTime >= 0.f && s->fHoldTime < 3600.f)) s->fHoldTime = 0.f;
     if(!(s->fAccel > 0.01f && s->fAccel < 1000.f)) s->fAccel = 1.2f*F_G;

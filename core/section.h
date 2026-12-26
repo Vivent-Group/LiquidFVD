@@ -95,7 +95,8 @@ public:
     float fTiltAngle;   // tilt: how far the track tips over, deg (+ = nose down, - = nose up)
     float fTiltTime;    // tilt: seconds the tipping takes
     int iReleaseNode;   // tilt: local node where the brake lets go (computed)
-    float fSequenceTime;  // tilt: entry to release in s (0 = off: entry + tilt time + hold time)
+    float fWaitTime;      // tilt: s the train waits level after stopping, before the tipping starts
+    float fLegacySequence; // tilt: sequence time from files of LiquidFVD 0.81 (turned into fWaitTime once)
     int iMiddleNode;    // tilt: local node where the train has stopped, its middle at the track's middle (computed)
     int iTipStart;      // tilt: local node where the tipping starts (computed)
     bool tiltReady() const { return isTilt() && iMiddleNode > 0 && iMiddleNode < lNodes.size(); }

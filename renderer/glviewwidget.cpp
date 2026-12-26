@@ -1030,14 +1030,15 @@ bool glViewWidget::eventFilter(QObject* obj, QEvent* event)
 // Mouse look: the camera turns by how far the mouse moved (event deltas), never by the distance
 // between the cursor and a fixed point - on macOS moving the cursor back is not reliable, which made
 // the view spin on its own. The cursor is only put back to the middle when it gets near the edge.
-// the node the POV camera sits on: the computed point (train's middle) plus the seat offset ahead
-// the node the POV camera sits on: the computed point (train's middle) plus the seat offset ahead
+// the node the POV camera sits on: front car (half the train length ahead of the middle) + seat offset
 mnode* glViewWidget::cameraNode()
 {
 	if(!povNode) return povNode;
-	double off = projectMedia::instance()->povForward();
-	if(std::fabs(off) < 1e-3) return povNode;
 	track* t = gloParent->curTrack();
+	// the camera rides in the front car: half the train length ahead of the computed point,
+	// plus the seat setting (Timeline > POV Seat Position, relative to the front car)
+	double off = projectMedia::instance()->povForward() + (t ? 0.5*t->fTrainLength : 0.);
+	if(std::fabs(off) < 1e-3) return povNode;
 	// on a tilt track before the release the train is a rigid body on a straight piece that
 	// tips around its middle: the seat is simply further along the current attitude
 	{
