@@ -2033,6 +2033,7 @@ void glViewWidget::collectBookmarks(trackHandler* _track, QList<glm::vec3>& posi
 	for(int i = 0; i < marks.size(); ++i)
 	{
 		if(marks[i].kind == bookmark::Music && !isCurrent) continue;
+		if(marks[i].isAuto()) continue;     // release points only on the time lines, not on the track
 		double time = media->bookmarkTrackTime(marks[i], _track);
 		if(time < 0.) continue;
 		int index = (int)(time*F_HZ + 0.5);

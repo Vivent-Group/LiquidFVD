@@ -1520,11 +1520,5 @@ double track::frontEntryTime(int i)
 {
     if(i <= 0 || i >= lSections.size()) return 0.;
     float s = lSections[i]->lNodes[0].fTotalLength - 0.5f*fTrainLength;
-    double t = (s <= 0.f) ? 0. : getIndexFromDist(s)/F_HZ;
-    // the front only gets onto the next track when a tilt track before it lets go
-    for(int k = 0; k < i; ++k) {
-        section* sec = lSections[k];
-        if(sec->tiltReady()) t = qMax(t, (double)((getNumPoints(sec) + sec->iReleaseNode)/F_HZ));
-    }
-    return t;
+    return (s <= 0.f) ? 0. : getIndexFromDist(s)/F_HZ;
 }
