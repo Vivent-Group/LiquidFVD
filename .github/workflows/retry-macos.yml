@@ -1,0 +1,33 @@
+name: Retry macOS build without runner
+
+# GitHub's macOS arm64 runners are often short: a job that gets no runner within ~15 minutes
+# is cancelled without running a single step. Then start the release build again by itself.
+on:
+  workflow_run:
+    workflows: ["macOS build"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 6
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun if the job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          never=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == ""))] | length')
+          echo "jobs without a runner: $never"
+          if [ "$never" -gt 0 ]; then
+            sleep 120
+            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun"
+            echo "started attempt $(( ${{ github.event.workflow_run.run_attempt }} + 1 ))"
+          fi
