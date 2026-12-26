@@ -329,6 +329,16 @@ void trackWidget::addSpeedSection(int kind, bool append)
     inTrack->trackData->updateTrack(sec, 0);
     setNames();
     refreshSectionLabels();
+    // select the new section in the list, so the next "Append" goes after it (and not after the
+    // section that was selected before)
+    if(selSection && selSection->listItem && ui->sectionListWidget->currentItem() != selSection->listItem) {
+        bool oldP = phantomChanges;
+        phantomChanges = true;
+        ui->sectionListWidget->blockSignals(true);
+        ui->sectionListWidget->setCurrentItem(selSection->listItem);
+        ui->sectionListWidget->blockSignals(false);
+        phantomChanges = oldP;
+    }
     on_sectionListWidget_itemSelectionChanged();
     inTrack->graphWidgetItem->redrawGraphs();
     gloParent->updateInfoPanel();

@@ -39,14 +39,7 @@ int secbezier::updateSection(int node)
 {
     Q_UNUSED(node);
     QList<float> tList;
-    while(lNodes.size() > 1)
-    {
-		/*if(lNodes.size() > 2 || this->parent->lSections.at(this->parent->lSections.size()-1) == this)
-        {
-            delete lNodes.at(1);
-		}*/
-        lNodes.removeAt(1);
-    }
+    if(lNodes.size() > 1) lNodes.erase(lNodes.begin()+1, lNodes.end());   // one step, not O(n^2)
 	lNodes[0].updateNorm();
 
 

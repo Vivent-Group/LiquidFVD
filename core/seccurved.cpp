@@ -54,9 +54,10 @@ int seccurved::updateSection(int)
 
     fAngle = getMaxArgument();
 
-    while(lNodes.size() > 1) {
-        lNodes.removeAt(1);
-        lAngles.removeAt(1);
+    if(lNodes.size() > 1) {     // one step, not O(n^2)
+        int n = lNodes.size()-1;
+        lNodes.erase(lNodes.begin()+1, lNodes.end());
+        if(lAngles.size() > 1) lAngles.erase(lAngles.begin()+1, lAngles.begin()+qMin(lAngles.size(), 1+n));
     }
 
     int sizediff = lNodes.size() - lAngles.size();
