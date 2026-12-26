@@ -1168,7 +1168,7 @@ void trackMesh::buildMeshes(int fromNode)
     if(hasTilt()) {
         fromNode = 0;    // rings are inserted around tilt tracks: always build the whole track
         for(section* sec : trackData->lSections) {
-            if(!sec->isTilt() || sec->lNodes.size() <= 10) continue;
+            if(!sec->tiltReady()) continue;
             for(int k = 0; k < sec->lNodes.size(); ++k) {
                 float a = sec->tiltAngleAt(k);
                 if(std::fabs(a) < 1e-4f) continue;
@@ -1376,7 +1376,7 @@ void trackMesh::buildMeshes(int fromNode)
             }
             for(int ti = 0; ti < trackData->lSections.size(); ++ti) {
                 section* sec = trackData->lSections[ti];
-                if(!sec->isTilt() || sec->lNodes.size() <= 10) continue;
+                if(!sec->tiltReady()) continue;
                 int g0 = trackData->getNumPoints(sec), last = sec->lNodes.size()-1, g1 = g0 + last;
                 int a = 0;
                 while(a < posList.size() && secList[a] < ti) ++a;
@@ -3764,6 +3764,6 @@ void trackMesh::createIndices()
 
 bool trackMesh::hasTilt() const
 {
-    for(section* sec : trackData->lSections) if(sec->isTilt() && sec->lNodes.size() > 10 && std::fabs(sec->fTiltAngle) > 1e-3f) return true;
+    for(section* sec : trackData->lSections) if(sec->tiltReady() && std::fabs(sec->fTiltAngle) > 1e-3f) return true;
     return false;
 }

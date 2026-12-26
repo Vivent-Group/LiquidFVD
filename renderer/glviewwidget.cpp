@@ -175,7 +175,7 @@ void glViewWidget::applyTilt(myShader* shader, trackHandler* _track)
 		int now = atPlayhead ? (int)std::floor(gloParent->playheadTime()*F_HZ) : INT_MAX;
 		for(section* sec : t->lSections) {
 			if(count >= 4) break;
-			if(!sec->isTilt() || sec->lNodes.size() <= 10 || std::fabs(sec->fTiltAngle) < 1e-3f) continue;
+			if(!sec->tiltReady() || std::fabs(sec->fTiltAngle) < 1e-3f) continue;
 			int g0 = t->getNumPoints(sec), g1 = g0 + sec->lNodes.size()-1;
 			float a = now < g0 ? 0.f : (now > g1 ? sec->fTiltAngle : sec->tiltAngleAt(now - g0));
 			glm::mat4 M = sec->tiltMatrix(a);

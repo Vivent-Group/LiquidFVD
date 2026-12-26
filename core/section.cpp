@@ -48,6 +48,9 @@ section::section(track* getParent, enum secType _type, mnode* first)
     fTiltAngle = 90.f;
     fTiltTime = 3.f;
     iReleaseNode = 0;
+    fSequenceTime = 0.f;
+    iMiddleNode = 0;
+    iTipStart = 0;
     iDriveMode = 0;
     fDriveAccel = 2.f*F_G;
     fDriveBrake = 0.f;
@@ -433,23 +436,23 @@ float section::getSpeed()
 }
 
 // ---------------------------------------------------------------------------------------------
-// LiquidFVD: tilt track as a rigid piece. Node 10 is the train's middle on the level track; the
-// tipping nodes follow (same schedule as secstraight::updateTilt).
+// LiquidFVD: tilt track as a rigid piece. iMiddleNode: the train stands with its middle at the
+// middle of the level track; the tipping starts at iTipStart (same schedule as updateTilt).
 float section::tiltAngleAt(int k) const
 {
     if(!isTilt() || std::fabs(fTiltAngle) < 1e-3f) return 0.f;
     int tip = (int)(fTiltTime*F_HZ + 0.5f);
     if(tip < 1) tip = 1;
-    if(k <= 10) return 0.f;
-    if(k >= 10 + tip) return fTiltAngle;
-    float u = (float)(k - 10)/tip;
+    if(k <= iTipStart) return 0.f;
+    if(k >= iTipStart + tip) return fTiltAngle;
+    float u = (float)(k - iTipStart)/tip;
     return fTiltAngle*(0.5f - 0.5f*std::cos(u*F_PI));
 }
 
 glm::mat4 section::tiltMatrix(float angleDeg) const
 {
-    if(!isTilt() || lNodes.size() <= 10 || std::fabs(angleDeg) < 1e-4f) return glm::mat4(1.f);
-    const mnode& m = lNodes[10];
+    if(!tiltReady() || std::fabs(angleDeg) < 1e-4f) return glm::mat4(1.f);
+    const mnode& m = lNodes[iMiddleNode];
     glm::vec3 p = m.vPos;
     glm::vec3 a = glm::normalize(glm::cross(m.vDir, m.vNorm));   // turns vDir towards vNorm (nose down)
     float t = angleDeg*F_PI/180.f, c = std::cos(t), s = std::sin(t);
